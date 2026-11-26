@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useEffectEvent, useState, useMemo, useCallback, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { useWorkspace } from '@/features/shell/WorkspaceProvider';
@@ -106,6 +106,12 @@ export default function ImmersiveOfficeShell({ children }: { children: React.Rea
 
   const [viewMode, setViewMode] = useState<ViewMode>('3d');
   const [qualityPreset, setQualityPreset] = useState<QualityPreset>('balanced');
+  // Once the owner picks a preset themselves, a slow frame rate no longer changes it for them.
+  const [presetChosenByUser, setPresetChosenByUser] = useState(false);
+  const choosePreset = useCallback((preset: QualityPreset) => {
+    setPresetChosenByUser(true);
+    setQualityPreset(preset);
+  }, []);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDayPreset>('daytime');
   const [ceilingMode, setCeilingMode] = useState<CeilingMode>('cutaway');
   const [soundEnabled, setSoundEnabled] = useState(false);
@@ -495,9 +501,9 @@ export default function ImmersiveOfficeShell({ children }: { children: React.Rea
     }
   }, [modalTargetAgent, modalActionType, workspaceId, reload, refreshAttention]);
 
-  // Global Pro Keyboard Shortcuts
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
+  // Global Pro Keyboard Shortcuts. useEffectEvent: attached once, always sees the latest state
+  // (re-attaching on every dependency change left moments with no listener in the busy 3D view).
+  const handleShortcutKey = useEffectEvent((e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -527,11 +533,12 @@ export default function ImmersiveOfficeShell({ children }: { children: React.Rea
       } else if (e.key === 'v' || e.key === 'V') {
         setViewMode((prev) => (prev === '3d' ? '2d' : '3d'));
       }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isModalOpen, isCommandPaletteOpen, isHelpOpen, selectedAgentCode, isRootOfficeOverview, selectAgent, closePanel, setCameraPreset]);
+  });
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => handleShortcutKey(e);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
 
   const contextValue = useMemo(
     () => ({
@@ -624,6 +631,19 @@ export default function ImmersiveOfficeShell({ children }: { children: React.Rea
               handoffs={handoffs}
               onContextLostFallback={() => setViewMode('2d')}
               onFpsSample={setFps}
+              onLowFps={
+                presetChosenByUser || qualityPreset === 'performance'
+                  ? undefined
+                  : () => {
+                      setQualityPreset('performance');
+                      setToast({
+                        id: String(Date.now()),
+                        type: 'info',
+                        title: 'Đã chuyển sang chế độ Tiết Kiệm',
+                        message: 'Máy đang vẽ 3D chậm nên đồ họa được giảm để mượt hơn. Có thể đổi lại ở nút chất lượng phía trên.',
+                      });
+                    }
+              }
               onDoorSound={() => {
                 if (!soundEnabled || typeof window === 'undefined') return;
                 try {
@@ -672,7 +692,7 @@ export default function ImmersiveOfficeShell({ children }: { children: React.Rea
             }
           }}
           qualityPreset={qualityPreset}
-          onChangeQualityPreset={setQualityPreset}
+          onChangeQualityPreset={choosePreset}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onToggleFloorPlan={() => setIsFloorPlanOpen((p) => !p)}
           isFloorPlanOpen={isFloorPlanOpen}

@@ -91,7 +91,6 @@ export function OfficeFloor() {
             opacity={0.28}
             roughness={0.06}
             metalness={0.1}
-            transmission={0.4}
           />
         </mesh>
       ))}

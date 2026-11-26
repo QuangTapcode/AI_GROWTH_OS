@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React from 'react';
+import { useEscapeKey } from '../../../lib/useEscapeKey';
 import { OfficeAgentViewModel } from '../types';
 
 interface OfficeActionModalProps {
@@ -20,15 +21,9 @@ export function OfficeActionModal({
   onCancel,
   isLoading,
 }: OfficeActionModalProps) {
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !isLoading) onCancel();
-    }
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isLoading, onCancel]);
+  useEscapeKey(isOpen, () => {
+    if (!isLoading) onCancel();
+  });
 
   if (!isOpen || !agent) return null;
 

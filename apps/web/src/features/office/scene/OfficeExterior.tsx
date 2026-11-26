@@ -257,7 +257,7 @@ export function OfficeExterior({
         >
           {/* Left Sliding Panel */}
           <group ref={leftDoorRef} position={[-0.95, 1.6, 0]}>
-            <mesh castShadow>
+            <mesh>
               <boxGeometry args={[1.85, 3.1, 0.06]} />
               <meshPhysicalMaterial
                 color="#bae6fd"
@@ -265,7 +265,6 @@ export function OfficeExterior({
                 opacity={0.42}
                 roughness={0.08}
                 metalness={0.1}
-                transmission={0.35}
               />
             </mesh>
             {/* Brushed Aluminum Top/Bottom Stile */}
@@ -281,7 +280,7 @@ export function OfficeExterior({
 
           {/* Right Sliding Panel */}
           <group ref={rightDoorRef} position={[0.95, 1.6, 0]}>
-            <mesh castShadow>
+            <mesh>
               <boxGeometry args={[1.85, 3.1, 0.06]} />
               <meshPhysicalMaterial
                 color="#bae6fd"
@@ -289,7 +288,6 @@ export function OfficeExterior({
                 opacity={0.42}
                 roughness={0.08}
                 metalness={0.1}
-                transmission={0.35}
               />
             </mesh>
             <mesh position={[0, 1.5, 0]}>

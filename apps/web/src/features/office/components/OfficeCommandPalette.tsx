@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { OFFICE_AGENTS_CONFIG } from '../config/agentLocations';
 import { OFFICE_ROOMS } from '../config/roomRegistry';
 import { CameraPreset, RoomId, ViewMode } from '../types';
@@ -149,28 +149,25 @@ export function OfficeCommandPalette({
     );
   }, [allItems, query]);
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (!isOpen) return;
-
-      if (e.key === 'Escape') {
-        onClose();
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSelectedIndex((prev) => (prev + 1) % Math.max(1, filteredItems.length));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSelectedIndex((prev) => (prev - 1 + filteredItems.length) % Math.max(1, filteredItems.length));
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        const selected = filteredItems[selectedIndex];
-        if (selected) selected.action();
-      }
+  // Keys are handled on the dialog itself. A window listener re-subscribed by an effect after every render
+  // (filteredItems is new each render) was missing whenever the 3D canvas kept the main thread busy,
+  // so Esc typed in the search box did nothing (measured 2026-11-27).
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex((prev) => (prev + 1) % Math.max(1, filteredItems.length));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex((prev) => (prev - 1 + filteredItems.length) % Math.max(1, filteredItems.length));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const selected = filteredItems[selectedIndex];
+      if (selected) selected.action();
     }
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, filteredItems, selectedIndex, onClose]);
+  };
 
   if (!isOpen) return null;
 
@@ -184,6 +181,7 @@ export function OfficeCommandPalette({
         aria-modal="true"
         aria-label="Command Palette"
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
         className="w-full max-w-2xl bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden text-slate-100 flex flex-col"
       >
         {/* Search Input Bar */}

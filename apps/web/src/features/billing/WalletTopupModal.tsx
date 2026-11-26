@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 import { formatVnd, merchantApi, type WalletState, type WalletTransaction } from "@/lib/merchantApi";
 import { Button, Notice, Pill, errorMessage, useAction } from "@/features/merchant/ui";
 
@@ -33,12 +34,7 @@ export function WalletTopupModal({ workspaceId, isOpen, onClose }: WalletTopupMo
       .catch((err) => setLoadError(errorMessage(err)));
   }, [isOpen, workspaceId, setNotice]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
+  useEscapeKey(isOpen, onClose);
 
   // Đang chờ chuyển khoản: hỏi lại số dư mỗi 5 giây để thấy credit được cộng ngay khi ngân hàng báo.
   useEffect(() => {

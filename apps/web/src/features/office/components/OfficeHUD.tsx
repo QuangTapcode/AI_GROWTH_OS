@@ -139,7 +139,9 @@ export function OfficeHUD({
   return (
     <div className="fixed top-0 left-0 right-0 z-40 pointer-events-none p-2.5 sm:p-3.5 flex flex-col gap-2">
       {/* ── Floating Top Bar (No Left Sidebar) ── */}
-      <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-2xl bg-slate-900/88 backdrop-blur-xl border border-slate-700/70 shadow-2xl text-white">
+      {/* relative z-20: backdrop-blur makes the header its own stacking context, so without it the agent chip row
+          below painted over the header's dropdowns (shortcuts, workspace, account). */}
+      <header className="pointer-events-auto relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-2xl bg-slate-900/88 backdrop-blur-xl border border-slate-700/70 shadow-2xl text-white">
         {/* Left: Identity + Workspace Switcher + Spatial Breadcrumb */}
         <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
           <button

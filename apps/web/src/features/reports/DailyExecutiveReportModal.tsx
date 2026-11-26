@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 import { merchantApi, type DailyReport } from "@/lib/merchantApi";
 import { Button, Notice, Stat, errorMessage, useAction } from "@/features/merchant/ui";
 
@@ -87,12 +88,7 @@ export function DailyReportView({ workspaceId, compact = false }: { workspaceId:
 }
 
 export function DailyExecutiveReportModal({ workspaceId, isOpen, onClose }: DailyExecutiveReportModalProps) {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
+  useEscapeKey(isOpen, onClose);
   if (!isOpen) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Báo cáo ngày">

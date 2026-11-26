@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { useEscapeKey } from '../../../lib/useEscapeKey';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
 import { OfficeAgentViewModel } from '../types';
@@ -32,13 +33,7 @@ export function AgentInspector({
     if (agent) setTabSelection({ code: agent.code, tab });
   };
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  useEscapeKey(Boolean(agent), onClose);
 
   if (!agent) return null;
 

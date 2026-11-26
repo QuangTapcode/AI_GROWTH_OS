@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
+import { OfficeSceneProbe } from './OfficeSceneProbe';
+import { OfficeRenderBudget } from './OfficeRenderBudget';
 import * as THREE from 'three';
 import { OfficeScene } from './OfficeScene';
 import { OfficeCamera } from './OfficeCamera';
@@ -37,6 +39,8 @@ interface OfficeCanvasProps {
   onContextLostFallback?: () => void;
   onDoorSound?: () => void;
   onFpsSample?: (fps: number) => void;
+  /** Sustained low frame rate: the shell may switch to the lighter preset. */
+  onLowFps?: () => void;
 }
 
 /** Throttled FPS sampler running strictly outside React per-frame state updates (updates max once per 1.5s). */
@@ -84,6 +88,7 @@ export default function OfficeCanvas({
   onContextLostFallback,
   onDoorSound,
   onFpsSample,
+  onLowFps,
 }: OfficeCanvasProps) {
   const [isTabVisible, setIsTabVisible] = useState(true);
   const [contextLost, setContextLost] = useState(false);
@@ -98,6 +103,8 @@ export default function OfficeCanvas({
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, []);
 
+  // ?debug3d=1 exposes window.__office3d() for render-cost measurement; off for everyone else.
+  const showProbe = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug3d') === '1';
   const dpr: [number, number] | number =
     qualityPreset === 'performance' ? 1 : qualityPreset === 'balanced' ? [1, 1.25] : [1, 1.5];
 
@@ -180,6 +187,8 @@ export default function OfficeCanvas({
         />
 
         <FpsMonitor onFpsSample={onFpsSample} />
+        <OfficeRenderBudget qualityPreset={qualityPreset} onLowFps={onLowFps} />
+        {showProbe && <OfficeSceneProbe />}
       </Canvas>
 
       <OfficeHtmlOverlayLayer
