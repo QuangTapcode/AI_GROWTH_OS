@@ -163,10 +163,38 @@ export async function ensureCommunityGrowthSchema(
         channel VARCHAR(64) NOT NULL,
         status VARCHAR(32) NOT NULL,
         detail TEXT,
+        group_url TEXT,
         invited_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       CREATE INDEX IF NOT EXISTS idx_community_invite_logs_ws_time ON community_invite_logs (workspace_id, invited_at DESC);
       CREATE INDEX IF NOT EXISTS idx_community_invite_logs_dedup ON community_invite_logs (workspace_id, target_ref, status);
+
+      ALTER TABLE community_member_snapshots ADD COLUMN IF NOT EXISTS group_url TEXT;
+      ALTER TABLE community_post_metric_snapshots ADD COLUMN IF NOT EXISTS group_url TEXT;
+      ALTER TABLE community_invite_logs ADD COLUMN IF NOT EXISTS group_url TEXT;
+
+      CREATE TABLE IF NOT EXISTS community_group_profiles (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        workspace_id UUID NOT NULL,
+        group_url TEXT NOT NULL,
+        community_name VARCHAR(255) NOT NULL,
+        publish_target VARCHAR(32) NOT NULL DEFAULT 'group',
+        positioning TEXT NOT NULL DEFAULT '',
+        group_member_count INT NOT NULL DEFAULT 1,
+        baseline_member_count INT NOT NULL DEFAULT 1,
+        week1_target INT NOT NULL DEFAULT 10,
+        week2_target INT NOT NULL DEFAULT 20,
+        week3_target INT NOT NULL DEFAULT 35,
+        week4_target INT NOT NULL DEFAULT 50,
+        daily_invite_limit INT NOT NULL DEFAULT 12,
+        tracking_start_date DATE NOT NULL DEFAULT CURRENT_DATE,
+        tracking_days INT NOT NULL DEFAULT 7,
+        is_active BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (workspace_id, group_url)
+      );
+      CREATE INDEX IF NOT EXISTS idx_community_group_profiles_ws ON community_group_profiles (workspace_id, is_active DESC, created_at ASC);
     `);
     if (useSavepoint) {
       await db.query('RELEASE SAVEPOINT sp_community_growth_schema').catch(() => {});
