@@ -72,3 +72,15 @@ export const createArtifactSchema = z.object({
 });
 
 export type CreateArtifactInput = z.infer<typeof createArtifactSchema>;
+
+export const updateArtifactSchema = z
+  .object({
+    title: z.string().trim().min(1).max(255).optional(),
+    payload: z.record(z.any()).optional(),
+    evidence: z.array(z.any()).optional(),
+  })
+  .refine((v) => v.title !== undefined || v.payload !== undefined || v.evidence !== undefined, {
+    message: "At least one of title, payload, or evidence must be provided",
+  });
+
+export type UpdateArtifactInput = z.infer<typeof updateArtifactSchema>;

@@ -26,6 +26,46 @@ _TOKEN = re.compile(r"[^\W_]+")
 _ONLY_A_LIST = re.compile(r"[\s,;/&]*(?:and|or)?[\s,;/&]*")
 _PRAISE = re.compile(r"\b(?:hidden gems?|must[- ](?:try|see|visit|have)|world[- ]class|award[- ]winning|unmissable|unbeatable"
                      r"|legendary|top[- ]rated|second to none|one of the best)\b", re.IGNORECASE)
+_NEGATION = re.compile(
+    r"\b(?:not|never|no|none|nothing|neither|nor|cannot|can't|won't|wouldn't|shouldn't|couldn't"
+    r"|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't|without|lack(?:s|ing)?)\b"
+    r"|(?<![\wÀ-ỹ])(?:không|chưa|chẳng|chả|đừng|không\s+có|không\s+bao\s+giờ|không\s+phải)(?![\wÀ-ỹ])",
+    re.IGNORECASE,
+)
+_POLARITY_STOP = {
+    "does", "did", "have", "has", "had", "will", "would", "should", "could", "must",
+    "that", "this", "with", "from", "they", "them", "their", "there", "were", "been",
+}
+
+
+def _polarity_stems(text: str) -> set[str]:
+    cleaned = _NEGATION.sub(" ", text.replace("\u2019", "'"))
+    return {
+        re.sub(r"e$", "", _SUFFIX.sub("", word))
+        for word in terms(cleaned)
+        if len(word) > 3 and word not in _POLARITY_STOP
+    }
+
+
+def is_polarity_reversed(sentence: str, passages: list[str]) -> bool:
+    """Detect when a claim preserves the source vocabulary while reversing its negation polarity."""
+    sent_norm = sentence.replace("\u2019", "'")
+    sent_stems = _polarity_stems(sent_norm)
+    if len(sent_stems) < 3:
+        return False
+    sent_neg = bool(_NEGATION.search(sent_norm))
+    for passage in passages:
+        for src_sent in _SENTENCE.split(passage):
+            src_norm = src_sent.strip().replace("\u2019", "'")
+            if not src_norm:
+                continue
+            src_stems = _polarity_stems(src_norm)
+            if not src_stems:
+                continue
+            overlap = len(sent_stems & src_stems) / len(sent_stems)
+            if overlap >= 0.6 and sent_neg != bool(_NEGATION.search(src_norm)):
+                return True
+    return False
 
 
 def _stems(text: str) -> set[str]:
@@ -119,7 +159,8 @@ def strip_unfaithful(text: str, passages: list[str], common: list[str] = ()) -> 
         crossed = any(not _ONLY_A_LIST.fullmatch(plain[first.end():second.start()])
                       and not entries_of[first.group()] & entries_of[second.group()] for first, second in zip(found, found[1:]))
         praise = _PRAISE.search(sentence)
-        if crossed or (praise and _plain(praise.group()) not in source_text):
+        reversed_claim = is_polarity_reversed(sentence, passages)
+        if crossed or reversed_claim or (praise and _plain(praise.group()) not in source_text):
             removed.append(sentence)
     return _without(text, removed), removed
 

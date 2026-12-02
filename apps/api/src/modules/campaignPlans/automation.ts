@@ -62,6 +62,9 @@ export function isSmallTalk(text: string | null | undefined): boolean {
   return words.every((w) => SMALL_TALK_WORDS.has(w) || /^h+e+l+o+$/.test(w) || /^h+i+$/.test(w));
 }
 
+const SENSITIVE_COMMUNITY_RE =
+  /\b(book(?:ing|ed)?|reserv(?:e|ation)|rent(?:al|ing)?|price|pricing|cost|how much|deposit|available|availability|vacan(?:t|cy)|address)\b|(?:đặt\s*(?:phòng|bàn|lịch|vé|tour|cọc)|giá\s*(?:thuê|phòng|vé|bao\s*nhiêu)|bao\s*nhiêu\s*tiền|còn\s*phòng|địa\s*chỉ)/i;
+
 export function isAutoApprovable(row: AutoArtifactRow) {
   const result = row.payload?.result ?? {};
   const missing = Array.isArray(result.missing_facts) ? result.missing_facts : [];
@@ -86,8 +89,17 @@ export function isAutoApprovable(row: AutoArtifactRow) {
     missing[0] === "verified_lead_owner_and_consent" &&
     Boolean(result.lead_proposal);
   if (row.role === "community") {
-    // Community responses to customer inquiries are auto-approved when grounded to ensure prompt, factual replies
-    return result.synthetic !== true && hasGrounding && !missing.includes("grounded_answer");
+    const hasBlockingMissing = missing.some((fact) => fact !== "verified_lead_owner_and_consent");
+    const sensitiveTransaction = SENSITIVE_COMMUNITY_RE.test(reply) || SENSITIVE_COMMUNITY_RE.test(row.asked_text ?? "");
+    // Grounded general inquiries (and grounded non-transactional lead handoffs) can auto-approve;
+    // booking/price/availability/address questions and verified_fact gaps always wait for a human.
+    return (
+      result.synthetic !== true &&
+      hasGrounding &&
+      !hasBlockingMissing &&
+      !sensitiveTransaction &&
+      (missing.length === 0 || leadConsentOnly)
+    );
   }
   // An AI illustration always goes past a person: code checks lettering, not what the image shows.
   return result.synthetic !== true && !result.generated_image && hasGrounding &&
@@ -732,7 +744,15 @@ async function closeTasksBehindDeadParents(pool: Pool, workspaceId: string) {
 async function closeDeadReviews(pool: Pool, workspaceId: string, contextSnapshotId: string) {
   await pool.query(
     `UPDATE workflow_tasks SET status='cancelled',error_details=jsonb_build_object('code','SUPERSEDED_CONTEXT'),completed_at=now(),updated_at=now()
-      WHERE workspace_id=$1 AND status='awaiting_approval' AND context_snapshot_id<>$2`,
+      WHERE workspace_id=$1 AND status='awaiting_approval' AND context_snapshot_id<>$2
+        AND NOT (
+          role = 'community'
+          AND EXISTS (
+            SELECT 1 FROM content_artifacts c
+             WHERE c.id = workflow_tasks.result_ref
+               AND (c.payload->'result'->>'escalation_required' = 'true' OR c.payload->'result'->'lead_proposal' IS NOT NULL)
+          )
+        )`,
     [workspaceId, contextSnapshotId],
   );
   await pool.query(
@@ -740,6 +760,11 @@ async function closeDeadReviews(pool: Pool, workspaceId: string, contextSnapshot
         invalidated_reason=CASE WHEN c.context_snapshot_id<>$2 THEN 'SUPERSEDED_CONTEXT' ELSE 'TASK_ALREADY_CLOSED' END
        FROM content_artifacts c
       WHERE a.workspace_id=$1 AND a.target_type='artifact' AND a.status='pending' AND c.workspace_id=$1 AND c.id=a.target_id
+        AND NOT (
+          c.role = 'community'
+          AND (c.payload->'result'->>'escalation_required' = 'true' OR c.payload->'result'->'lead_proposal' IS NOT NULL)
+          AND EXISTS (SELECT 1 FROM workflow_tasks t WHERE t.workspace_id=$1 AND t.result_ref=c.id AND t.status='awaiting_approval')
+        )
         AND (c.context_snapshot_id<>$2 OR EXISTS (SELECT 1 FROM workflow_tasks t WHERE t.workspace_id=$1 AND t.result_ref=c.id
           AND t.status IN ('completed','failed','cancelled')))`,
     [workspaceId, contextSnapshotId],

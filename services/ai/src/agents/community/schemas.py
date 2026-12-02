@@ -37,3 +37,5 @@ class CommunityReply(DraftResult):
     escalation_required: bool
     escalation_reason: str | None
     lead_proposal: dict | None
+    intent: str = "general_inquiry"
+    intent_score: int = Field(default=0, ge=0, le=100)

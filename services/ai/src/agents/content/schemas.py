@@ -123,6 +123,9 @@ class SocialPack(DraftResult):
     image_suggestion: ImageSuggestion | None = None
     generated_image: GeneratedImage | None = None
     image_job_id: str | None = None
+    quality: dict | None = None
+    content_hash: str = ""
+    metadata: dict = Field(default_factory=dict)
 
 
 # Re-export v2 models for CM-01

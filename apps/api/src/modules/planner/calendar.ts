@@ -3,7 +3,7 @@ import { z } from "zod";
 import defaultPool from "../../lib/db";
 import { AppError } from "../../lib/errors";
 import { LlmUnavailableError, MultiLLMAdapterService, parseJsonReply } from "../ai/llmAdapter";
-import { loadMerchantProfile, type MerchantProfile } from "../merchant/profile";
+import { loadMerchantProfile, seoKeywords, type MerchantProfile } from "../merchant/profile";
 import { systemPromptFor } from "../merchant/prompts";
 
 /**
@@ -222,7 +222,15 @@ export class ContentPlannerService {
   async generateWeek(workspaceId: string, weekStart?: string): Promise<{ week_start: string; created: number; skipped_past: number; channels: ChannelAvailability; generated_by: string; entries: CalendarEntry[] }> {
     const now = this.now();
     const localDay = (new Date(now.getTime() + VN_OFFSET_MS).getUTCDay() + 6) % 7;
-    const week = weekStart ?? (localDay === 6 ? weekStartOf(new Date(now.getTime() + 86400_000)) : weekStartOf(now));
+    let week = weekStart ?? (localDay === 6 ? weekStartOf(new Date(now.getTime() + 86400_000)) : weekStartOf(now));
+    if (!weekStart && localDay !== 6) {
+      const remainingFb = WEEKLY_TEMPLATE.filter(
+        (t) => t.channel === "facebook" && slotInstant(week, t.weekday, t.time).getTime() >= now.getTime() + 30 * 60_000,
+      ).length;
+      if (remainingFb < 3) {
+        week = weekStartOf(new Date(now.getTime() + (7 - localDay) * 86400_000));
+      }
+    }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new AppError(422, "INVALID_WEEK", "week_start phải có dạng YYYY-MM-DD (Thứ Hai)");
     const profile = await loadMerchantProfile(this.db, workspaceId);
     const availability = await availableChannels(this.db, profile);
@@ -274,11 +282,12 @@ export class ContentPlannerService {
 
     let generated: z.infer<typeof generatedSchema>["posts"] = [];
     let generatedBy = "template";
+    const keywords = seoKeywords(profile);
     try {
       const reply = await this.llm.generate(workspaceId, {
         agent: "content_planner",
         system: systemPromptFor("content_planner", profile),
-        prompt: `Viết nội dung cho ${slots.length} bài trong lịch tuần ${week}. Trả về JSON {"posts":[{"index":number,"caption":string,"hashtags":string[],"call_to_action":string}]}, mỗi slot đúng 1 phần tử, giữ nguyên index.
+        prompt: `Viết nội dung cho ${slots.length} bài trong lịch tuần ${week}.${keywords.length ? ` Từ khóa SEO ưu tiên: ${keywords.join(", ")}.` : ""} Trả về JSON {"posts":[{"index":number,"caption":string,"hashtags":string[],"call_to_action":string}]}, mỗi slot đúng 1 phần tử, giữ nguyên index.
 ${slots
   .map(
     (s, i) =>

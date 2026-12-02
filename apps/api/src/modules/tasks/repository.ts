@@ -1,7 +1,8 @@
 import pool, { query, withTransaction } from "../../lib/db";
-import { CreateWorkflowTaskInput, UpdateTaskStatusInput, CreateArtifactInput } from "./schemas";
+import { CreateWorkflowTaskInput, UpdateTaskStatusInput, CreateArtifactInput, UpdateArtifactInput } from "./schemas";
 import { propagateUpstreamTaskFailure } from "./dag";
 import { AppError } from "../../lib/errors";
+import { canonicalJson, sha256Hex } from "../../lib/hash";
 
 export interface WorkflowTaskRow {
   id: string;
@@ -396,4 +397,94 @@ export async function getArtifactById(
   const sql = `SELECT * FROM content_artifacts WHERE workspace_id = $1 AND id = $2`;
   const res = await query<ContentArtifactRow>(sql, [workspaceId, artifactId]);
   return res.rows[0] || null;
+}
+
+export async function createArtifactRevision(
+  workspaceId: string,
+  artifactId: string,
+  actorId: string,
+  updates: UpdateArtifactInput,
+  runInTx: typeof withTransaction = withTransaction
+): Promise<ContentArtifactRow> {
+  return runInTx(async (client) => {
+    const existingRes = await client.query<ContentArtifactRow>(
+      `SELECT * FROM content_artifacts WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
+      [workspaceId, artifactId]
+    );
+    const current = existingRes.rows[0];
+    if (!current) {
+      throw new AppError(404, "NOT_FOUND", "Artifact not found");
+    }
+
+    let nextVersion = Number(current.version) + 1;
+    if (current.task_id) {
+      const maxRes = await client.query<{ max_ver: number }>(
+        `SELECT COALESCE(MAX(version), 0)::int AS max_ver
+           FROM content_artifacts WHERE workspace_id = $1 AND task_id = $2`,
+        [workspaceId, current.task_id]
+      );
+      nextVersion = Math.max(nextVersion, (maxRes.rows[0]?.max_ver ?? 0) + 1);
+    }
+
+    const title = updates.title?.trim() || current.title;
+    const payload = updates.payload ?? current.payload ?? {};
+    const evidence = updates.evidence ?? current.evidence ?? [];
+    const contentHash = sha256Hex(canonicalJson({ result: payload.result ?? payload, evidence }));
+
+    const insertRes = await client.query<ContentArtifactRow>(
+      `INSERT INTO content_artifacts (
+        workspace_id, task_id, version, content_hash, context_snapshot_id,
+        role, operation, artifact_type, title, storage, payload, evidence
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      RETURNING *`,
+      [
+        workspaceId,
+        current.task_id || null,
+        nextVersion,
+        contentHash,
+        current.context_snapshot_id || null,
+        current.role,
+        current.operation,
+        current.artifact_type,
+        title,
+        current.storage,
+        JSON.stringify(payload),
+        JSON.stringify(evidence),
+      ]
+    );
+    const revised = insertRes.rows[0];
+
+    await client.query(
+      `UPDATE approvals
+          SET status = 'revoked',
+              invalidated_reason = 'ARTIFACT_EDITED',
+              invalidated_at = NOW(),
+              updated_at = NOW()
+        WHERE workspace_id = $1
+          AND target_type = 'artifact'
+          AND target_id = $2
+          AND status IN ('pending', 'approved')`,
+      [workspaceId, artifactId]
+    );
+
+    if (current.task_id) {
+      await client.query(
+        `UPDATE workflow_tasks
+            SET result_ref = $2,
+                status = CASE WHEN status IN ('completed', 'awaiting_approval') THEN 'awaiting_approval' ELSE status END,
+                updated_at = NOW()
+          WHERE workspace_id = $1 AND id = $3`,
+        [workspaceId, revised.id, current.task_id]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO audit_events (workspace_id, actor_id, action, entity_type, entity_id, entity_version, details)
+       VALUES ($1, $2, 'artifact.edited', 'content_artifact', $3, $4, $5)`,
+      [workspaceId, actorId, revised.id, nextVersion, JSON.stringify({ previous_artifact_id: artifactId, previous_version: current.version })]
+    );
+
+    return revised;
+  });
 }

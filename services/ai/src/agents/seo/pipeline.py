@@ -9,8 +9,9 @@ from ...rag.retrieval import eligible_sources, terms
 from ..contracts import (artifact_problems, blocking_facts, call_draft, call_grounded_draft, ensure_grounded, evidence_problems,
                          profile_grounding, result_fields, source_passages, stable_id, validate_context)
 from ..copy_quality import canonical_locations, drop_broken_sentences, shorten, strip_listing_artifacts
+from ..content.rule_guardrails import strip_adversarial_claims
 from ..research.pipeline import KEYWORD_LIST
-from .schemas import SeoArticle, SeoDraft, SeoSection
+from .schemas import ContentRefreshReport, SeoArticle, SeoAuditIssue, SeoAuditReport, SeoDraft, SeoSection
 
 PROMPT_VERSION = "seo-v4"
 MAX_PASSAGE_CHARS = 6000
@@ -26,16 +27,53 @@ SYSTEM_PROMPT = (Path(__file__).resolve().parents[3] / "prompts" / f"{PROMPT_VER
 LEADING_HASHES = re.compile(r"^[#\s]+")
 
 
-def render(sections) -> tuple[list[str], str]:
-    """Render model sections as Markdown in code, so every heading exists in the body."""
-    rendered, headings = [], []
+def render(sections, cited: list[EvidenceRef] | None = None) -> tuple[list[str], str]:
+    """Render model sections as Markdown in code, attaching inline provenance per section without duplicating a single page across 2-section articles."""
+    clean_list = []
     for section in sections:
         heading = LEADING_HASHES.sub("", section.heading).strip()
-        if not heading:
-            continue
-        headings.append(heading)
-        rendered.append(f"## {heading}\n\n{section.body.strip()}")
-    return headings, "\n\n".join(rendered)
+        if heading:
+            clean_list.append((heading, section.body.strip()))
+    headings = [heading for heading, _ in clean_list]
+    if not clean_list:
+        return headings, ""
+    if not cited:
+        return headings, "\n\n".join(f"## {h}\n\n{b}" for h, b in clean_list)
+    pages = list(reversed(list({e.source_url: e for e in reversed(cited)}.items())))
+    assigned: list[EvidenceRef | None] = [None] * len(clean_list)
+    unplaced: list[EvidenceRef] = []
+    for url, default_ref in pages:
+        url_refs = [e for e in cited if e.source_url == url]
+        best_slot = None
+        best_key = None
+        for idx in range(len(clean_list)):
+            if assigned[idx] is not None:
+                continue
+            body_terms = terms(clean_list[idx][1])
+            best_ref = max(url_refs, key=lambda ref: len(body_terms & terms(ref.quote)))
+            key = (idx == len(clean_list) - 1, -len(body_terms & terms(best_ref.quote)), idx)
+            if best_key is None or key < best_key:
+                best_key = key
+                best_slot = (idx, best_ref)
+        if best_slot is not None:
+            assigned[best_slot[0]] = best_slot[1]
+        else:
+            unplaced.append(default_ref)
+    if len(clean_list) > 2:
+        for idx in range(len(clean_list) - 1):
+            if assigned[idx] is None:
+                body_terms = terms(clean_list[idx][1])
+                assigned[idx] = max(cited, key=lambda ref: len(body_terms & terms(ref.quote)))
+    rendered = []
+    for idx, (heading, body) in enumerate(clean_list):
+        block = f"## {heading}\n\n{body}"
+        if assigned[idx] is not None:
+            block += f"\n\n[source:{assigned[idx].chunk_id}]({assigned[idx].source_url})"
+        rendered.append(block)
+    article = "\n\n".join(rendered)
+    if unplaced:
+        article += "\n\n" + "\n".join(f"[source:{ref.chunk_id}]({ref.source_url})" for ref in unplaced)
+    return headings, article
 
 
 def excerpt_quote(text: str) -> str:
@@ -78,8 +116,9 @@ def clean_sections(draft, places, grounding, passages, common) -> tuple[list[Seo
     for section in draft.sections:
         body, dropped = strip_unsupported(strip_listing_artifacts(canonical_locations(section.body, places)), grounding)
         body, unfaithful = strip_unfaithful(body, passages, common)
+        body, adv_removed = strip_adversarial_claims(body, grounding)
         body, broken = drop_broken_sentences(body, grounding=grounding)
-        removed += dropped + unfaithful + broken
+        removed += dropped + unfaithful + adv_removed + broken
         if body:
             sections.append(SeoSection(heading=section.heading, body=body))
     return sections, removed
@@ -90,8 +129,13 @@ def article_words(sections) -> int:
 
 
 def validate_seo(job, p, settings):
-    return (validate_context(job, p) + artifact_problems(job, p.research, "research")
-            + evidence_problems(job, p.snapshot, p.research.evidence))
+    problems = (validate_context(job, p) + artifact_problems(job, p.research, "research")
+                + evidence_problems(job, p.snapshot, p.research.evidence))
+    if p.metrics:
+        problems += artifact_problems(job, p.metrics)
+    if p.source_article:
+        problems += artifact_problems(job, p.source_article, "seo")
+    return problems
 
 
 async def run_seo(ctx):
@@ -138,17 +182,33 @@ async def run_seo(ctx):
             warnings.append(f"SEO_EXPANSION_SKIPPED:{error.code}")
     draft = draft.model_copy(update={"title": shorten(strip_listing_artifacts(canonical_locations(draft.title, places)), MAX_TITLE_CHARS),
                                      "meta_description": shorten(canonical_locations(draft.meta_description, places), MAX_META_CHARS)})
-    headings, article = render(sections)
+    headings, article = render(sections, cited)
     # Citation identifiers and internal CTA are assembled in code, never invented by a model.
-    # Two excerpts of one page are one source for the reader.
-    pages = {e.source_url: e.chunk_id for e in reversed(cited)}
-    body = article + "\n\n" + "\n".join(f"[source:{chunk_id}]({url})" for url, chunk_id in reversed(pages.items()))
-    body +=f"\n\n[Request information](/contact) — {p.cta}"
-    checks = {"title": bool(draft.title.strip()), "meta": bool(draft.meta_description.strip()),
-              "headings": len(headings) >= 2 and all(f"## {h}" in body for h in headings), "internal_link": "](/contact)" in body,
-              "citations": bool(cited)}
-    if not all(checks.values()):
-        failed = ", ".join(name for name, ok in checks.items() if not ok)
+    body = f"{article}\n\n[Request information](/contact) — {p.cta}"
+    title_text = draft.title.strip()
+    meta_text = draft.meta_description.strip()
+    kw_terms = terms(keyword) | terms(topic)
+    checks = {
+        "title": bool(title_text) and 12 <= len(title_text) <= MAX_TITLE_CHARS and bool(terms(title_text) & kw_terms),
+        "meta": bool(meta_text) and 25 <= len(meta_text) <= MAX_META_CHARS and bool(terms(meta_text) & kw_terms),
+        "headings": len(headings) >= 2 and all(f"## {h}" in body for h in headings),
+        "internal_link": "](/contact)" in body,
+        "citations": bool(cited),
+    }
+    headings_structural_ok = checks["headings"] or (
+        bool(removed) and len(headings) >= 1 and all(f"## {h}" in body for h in headings)
+    )
+    structural_failed = [
+        name for name, ok in (
+            ("title", bool(title_text)),
+            ("meta", bool(meta_text)),
+            ("headings", headings_structural_ok),
+            ("internal_link", checks["internal_link"]),
+            ("citations", checks["citations"]),
+        ) if not ok
+    ]
+    if structural_failed:
+        failed = ", ".join(structural_failed)
         raise OperationError("SEO_CHECK_FAILED", f"Draft does not satisfy required headings/metadata/citations (failed: {failed})")
     missing = blocking_facts(p.research.result.get("missing_facts", []))
     if measured and words < MIN_ARTICLE_WORDS:
@@ -161,3 +221,103 @@ async def run_seo(ctx):
         headings=headings, body_markdown=body, cta=p.cta, citations=cited, seo_checks=checks)
     return OperationOutcome(result=output.model_dump(mode="json"), evidence=cited,
                             warnings=[*([f"UNSUPPORTED_SENTENCES_REMOVED:{len(removed)}"] if removed else []), *warnings])
+
+
+async def run_seo_audit(ctx) -> OperationOutcome:
+    """Dedicated handler for seo.audit: inspects on-page checks and returns structured issues rather than writing an article."""
+    p = ctx.payload
+    findings = p.research.result.get("findings", [])
+    if p.finding_index >= len(findings) or not p.research.evidence:
+        raise OperationError("MISSING_RESEARCH", "Choose a grounded research finding")
+    finding = findings[p.finding_index]
+    topic = finding["topic"]
+    keyword = (finding.get("keywords") or [topic])[0]
+    cited = [EvidenceRef.model_validate(finding["evidence"]), *related_evidence(ctx.job, p.snapshot, finding, p.business_profile.locations)]
+    src_art = p.source_article.result if p.source_article else None
+    issues: list[SeoAuditIssue] = []
+    recs: list[str] = []
+    kw_terms = terms(keyword) | terms(topic)
+    if src_art:
+        title_text = str(src_art.get("title") or "").strip()
+        meta_text = str(src_art.get("meta_description") or "").strip()
+        headings = src_art.get("headings") or []
+        body_md = str(src_art.get("body_markdown") or "")
+        art_cites = src_art.get("citations") or []
+        title_ok = 12 <= len(title_text) <= MAX_TITLE_CHARS and bool(terms(title_text) & kw_terms)
+        meta_ok = 25 <= len(meta_text) <= MAX_META_CHARS and bool(terms(meta_text) & kw_terms)
+        headings_ok = len(headings) >= 2 and all(f"## {h}" in body_md for h in headings)
+        link_ok = "](/contact)" in body_md
+        cite_ok = bool(art_cites)
+        if not title_ok:
+            issues.append(SeoAuditIssue(code="TITLE_KEYWORD_OR_LENGTH", severity="high", field="title",
+                                        message="Title must be 12-70 chars and include primary keyword terms."))
+        if not meta_ok:
+            issues.append(SeoAuditIssue(code="META_KEYWORD_OR_LENGTH", severity="medium", field="meta_description",
+                                        message="Meta description must be 25-160 chars and include primary keyword terms."))
+        if not headings_ok:
+            issues.append(SeoAuditIssue(code="HEADINGS_INVALID", severity="high", field="headings",
+                                        message="Article must include at least two H2 sections rendered in Markdown."))
+        if not link_ok:
+            issues.append(SeoAuditIssue(code="MISSING_INTERNAL_CTA_LINK", severity="medium", field="internal_link",
+                                        message="Article must contain an internal /contact link with verified CTA."))
+        if not cite_ok:
+            issues.append(SeoAuditIssue(code="MISSING_CITATIONS", severity="high", field="citations",
+                                        message="Article must carry cited provenance excerpts."))
+        word_count = len([w for w in body_md.split() if not w.startswith("#")])
+        if word_count < MIN_ARTICLE_WORDS:
+            issues.append(SeoAuditIssue(code="ARTICLE_TOO_SHORT", severity="medium", field="body_markdown",
+                                        message=f"Article has {word_count} words (< {MIN_ARTICLE_WORDS} minimum)."))
+        checks = {"title": title_ok, "meta": meta_ok, "headings": headings_ok, "internal_link": link_ok, "citations": cite_ok}
+        missing = blocking_facts(p.research.result.get("missing_facts", []))
+    else:
+        issues.append(SeoAuditIssue(code="NO_SOURCE_ARTICLE", severity="medium", field="source_article",
+                                    message="No published or drafted article supplied to audit on-page metadata."))
+        recs.append(f"Provide a draft article targeting '{keyword}' to complete full on-page SEO inspection.")
+        checks = {"title": False, "meta": False, "headings": False, "internal_link": False, "citations": bool(cited)}
+        missing = [*blocking_facts(p.research.result.get("missing_facts", [])), "source_article_required_for_full_audit"]
+    for issue in issues:
+        recs.append(issue.message)
+    inputs = [p.research, *([p.source_article] if p.source_article else [])]
+    report = SeoAuditReport(
+        **result_fields(ctx, inputs),
+        audit_id=stable_id(ctx, "seo_audit"),
+        status="insufficient_data" if missing else "draft",
+        missing_facts=sorted(set(missing)),
+        primary_keyword=keyword,
+        checks=checks,
+        issues=issues,
+        recommendations=recs,
+        citations=cited,
+    )
+    return OperationOutcome(result=report.model_dump(mode="json"), evidence=cited, warnings=[])
+
+
+async def run_content_refresh(ctx) -> OperationOutcome:
+    """Dedicated handler for content.refresh: refuses to imply content decay without measured performance metrics."""
+    p = ctx.payload
+    metrics_result = p.metrics.result if p.metrics and isinstance(p.metrics.result, dict) else {}
+    has_measured = bool(metrics_result) and any(
+        metrics_result.get(k) not in (None, [], {})
+        for k in ("qualified_visits", "clicks", "sessions", "pageviews", "content_metrics", "leads")
+    )
+    if not has_measured:
+        findings = p.research.result.get("findings", [])
+        if p.finding_index >= len(findings) or not p.research.evidence:
+            raise OperationError("MISSING_RESEARCH", "Choose a grounded research finding")
+        finding = findings[p.finding_index]
+        topic = finding["topic"]
+        keyword = (finding.get("keywords") or [topic])[0]
+        cited = [EvidenceRef.model_validate(finding["evidence"])]
+        missing = sorted({*blocking_facts(p.research.result.get("missing_facts", [])), "measured_performance_metrics"})
+        report = ContentRefreshReport(
+            **result_fields(ctx, [p.research]),
+            refresh_id=stable_id(ctx, "content_refresh"),
+            status="insufficient_data",
+            missing_facts=missing,
+            primary_keyword=keyword,
+            metrics_evaluated=False,
+            recommendations=["Provide a measured metrics snapshot before planning or writing a content refresh."],
+            citations=cited,
+        )
+        return OperationOutcome(result=report.model_dump(mode="json"), evidence=cited, warnings=["REFRESH_REQUIRES_MEASURED_METRICS"])
+    return await run_seo(ctx)

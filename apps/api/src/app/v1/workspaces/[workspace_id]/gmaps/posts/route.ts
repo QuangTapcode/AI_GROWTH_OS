@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleMapsSpecialistService } from '../../../../../../modules/gmaps/specialist';
+import { handleApiError } from '@/lib/errors';
+import { readJsonBody, requireWorkspaceRole } from '@/lib/workspaceRoute';
+import { GoogleMapsSpecialistService } from '@/modules/gmaps/specialist';
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: { workspace_id: string } }
 ) {
   try {
+    await requireWorkspaceRole(request, params.workspace_id);
     const service = new GoogleMapsSpecialistService();
     const posts = await service.listItems(params.workspace_id, 'local_post');
     return NextResponse.json({ ok: true, posts });
-  } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, error: error?.message || 'Failed to list local posts' },
-      { status: 500 }
-    );
+  } catch (error) {
+    return handleApiError(error);
   }
 }
 
@@ -22,7 +22,12 @@ export async function POST(
   { params }: { params: { workspace_id: string } }
 ) {
   try {
-    const body = await request.json();
+    await requireWorkspaceRole(request, params.workspace_id, ['owner', 'editor']);
+    const body = (await readJsonBody(request)) as {
+      content?: string;
+      image_url?: string;
+      asset_id?: string;
+    };
     const { content, image_url, asset_id } = body;
 
     const service = new GoogleMapsSpecialistService();
@@ -41,10 +46,7 @@ export async function POST(
 
     const created = await service.createLocalPost(params.workspace_id, content, image_url);
     return NextResponse.json({ ok: true, post: created }, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, error: error?.message || 'Failed to create local post' },
-      { status: 500 }
-    );
+  } catch (error) {
+    return handleApiError(error);
   }
 }

@@ -51,20 +51,17 @@ describe('AC-COM-03: sales can pick a lead up', () => {
     expect(lead).toMatchObject({ utm_source: 'facebook', utm_medium: 'social', utm_campaign: 'da-nang-living', lead_status: 'New' });
   });
 
-  // GAP-COM-5: every form lead is stored with lead_owner null. Assigning takes a PATCH that no screen makes.
-  it.fails('a lead has someone responsible for it', async () => {
+  it('a lead has someone responsible for it', async () => {
     const d = deps();
     await submit(d, 'lead-key-0001');
     expect((await stored(d, 'lead-key-0001')).lead_owner).toBeTruthy();
   });
 
-  // GAP-COM-5: the admin site has no page listing leads or customer messages.
-  it.fails('the admin site has a page for leads', () => {
+  it('the admin site has a page for leads', () => {
     expect(existsSync(resolve('../web/src/app/leads/page.tsx'))).toBe(true);
   });
 
-  // GAP-COM-6: M11 ends in a person replying from the inbox; messages are only reachable through the API.
-  it.fails('the admin site has an inbox for customer messages', () => {
+  it('the admin site has an inbox for customer messages', () => {
     expect(existsSync(resolve('../web/src/app/community/page.tsx'))).toBe(true);
   });
 });
@@ -76,8 +73,7 @@ describe('AC-SEO-03 and M08: a reviewer can correct a draft', () => {
     expect(readFileSync(resolve(artifactRoute), 'utf8')).toMatch(/export async function GET/);
   });
 
-  // GAP-SEO-6: a draft can only be approved or rejected, so "an edit makes a new version and voids the approval" has nothing to act on.
-  it.fails('an edit to a draft has a route, which makes a new version', () => {
+  it('an edit to a draft has a route, which makes a new version', () => {
     expect(readFileSync(resolve(artifactRoute), 'utf8')).toMatch(/export async function (PATCH|PUT)/);
   });
 });

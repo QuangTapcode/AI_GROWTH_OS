@@ -13,6 +13,7 @@ Implements the dedicated content.quality_check operation:
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 from typing import Any, Sequence
 from uuid import UUID
@@ -22,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ...app.config import Settings
 from ...app.runtime import OperationError, OperationOutcome, RunContext
 from ...app.schemas import JobRequest
+from ..contracts import artifact_problems
 from .reflection_loop import ContentQualityAuditor
 from .social_pack_v2 import (
     ContentQualityCheckResponse,
@@ -42,6 +44,15 @@ class ContentQualityCheckPayload(BaseModel):
 
     workspace_id: UUID | str | None = None
     social_pack: dict[str, Any] | SocialPackV2 | None = None
+    source_article: Any | None = None
+    cta: str | None = Field(default=None, max_length=200)
+    assets: list[Any] = Field(default_factory=list)
+    target_channels: list[str] = Field(default_factory=lambda: ["facebook"])
+    snapshot: Any | None = None
+    business_profile: Any | None = None
+    draft_tiktok_script: bool = False
+    allow_ai_image: bool = True
+    real_product: bool | None = None
     facts: list[FactItem] | list[dict[str, Any]] = Field(default_factory=list)
     brand_voice: str | None = Field(default=None, max_length=500)
     rubric_criteria: list[str] = Field(default_factory=list)
@@ -137,14 +148,38 @@ def validate_content_quality_check(job: JobRequest, p: Any, settings: Settings) 
     """Validates the content.quality_check job request before execution."""
     problems: list[tuple[str, str]] = []
 
-    # Check for social_pack
+    # Check for social_pack or source_article fallback
     social_pack = getattr(p, "social_pack", None)
     if social_pack is None and hasattr(p, "caption"):
         social_pack = p
 
-    if social_pack is None:
+    source_article = getattr(p, "source_article", None)
+    if social_pack is None and source_article is None:
         problems.append(("MISSING_SOCIAL_PACK", "Payload must contain a 'social_pack' to inspect."))
         return problems
+
+    if social_pack is None and source_article is not None:
+        from ..contracts import ArtifactInput
+        from .pipeline import validate_content
+        from .schemas import ContentPayload
+
+        if getattr(p, "snapshot", None) is not None and getattr(p, "business_profile", None) is not None:
+            content_payload = ContentPayload.model_validate({
+                "workspace_id": getattr(p, "workspace_id", None) or job.workspace_id,
+                "snapshot": p.snapshot,
+                "business_profile": p.business_profile,
+                "source_article": source_article,
+                "cta": getattr(p, "cta", None) or "Contact us",
+                "assets": getattr(p, "assets", []),
+                "target_channels": getattr(p, "target_channels", None) or ["facebook"],
+                "brand_voice": getattr(p, "brand_voice", None),
+                "allow_ai_image": getattr(p, "allow_ai_image", True),
+                "real_product": getattr(p, "real_product", None),
+                "draft_tiktok_script": getattr(p, "draft_tiktok_script", False),
+            })
+            return validate_content(job, content_payload, settings)
+        art = ArtifactInput.model_validate(source_article) if isinstance(source_article, dict) else source_article
+        return artifact_problems(job, art, "seo")
 
     # Check tenant boundary
     pack_ws = getattr(social_pack, "workspace_id", None)
@@ -166,10 +201,32 @@ async def run_content_quality_check(ctx: RunContext) -> OperationOutcome:
     p = ctx.payload
     workspace_id = str(job.workspace_id)
 
-    # Extract social_pack
+    # Extract social_pack or evaluate pack built from source_article
     raw_pack = getattr(p, "social_pack", None)
     if raw_pack is None and hasattr(p, "caption"):
         raw_pack = p
+
+    evidence: list[Any] = []
+    if raw_pack is None and getattr(p, "source_article", None) is not None:
+        from .pipeline import run_content
+        from .schemas import ContentPayload
+
+        content_payload = ContentPayload.model_validate({
+            "workspace_id": getattr(p, "workspace_id", None) or job.workspace_id,
+            "snapshot": p.snapshot,
+            "business_profile": p.business_profile,
+            "source_article": p.source_article,
+            "cta": getattr(p, "cta", None) or "Contact us",
+            "assets": getattr(p, "assets", []),
+            "target_channels": getattr(p, "target_channels", None) or ["facebook"],
+            "brand_voice": getattr(p, "brand_voice", None),
+            "allow_ai_image": getattr(p, "allow_ai_image", True),
+            "real_product": getattr(p, "real_product", None),
+            "draft_tiktok_script": getattr(p, "draft_tiktok_script", False),
+        })
+        pack_outcome = await run_content(replace(ctx, payload=content_payload))
+        raw_pack = pack_outcome.result
+        evidence = pack_outcome.evidence
 
     if raw_pack is None:
         raise OperationError("MISSING_SOCIAL_PACK", "Payload does not contain valid social_pack.")
@@ -190,13 +247,16 @@ async def run_content_quality_check(ctx: RunContext) -> OperationOutcome:
         elif isinstance(f, dict):
             facts.append(FactItem(**f))
 
-    brand_voice = getattr(p, "brand_voice", "Thân thiện, tinh tế, hiện đại, phù hợp du mục số")
+    brand_voice = getattr(p, "brand_voice", None) or "Thân thiện, tinh tế, hiện đại, phù hợp du mục số"
     allowed_domains = getattr(p, "allowed_domains", None)
     forbidden_terms = getattr(p, "forbidden_terms", None)
 
     # Perform Quality Evaluation
+    eval_pack = dict(raw_pack) if isinstance(raw_pack, dict) else raw_pack
+    if isinstance(eval_pack, dict) and isinstance(eval_pack.get("facebook"), dict) and eval_pack["facebook"].get("text"):
+        eval_pack["caption"] = eval_pack["facebook"]["text"]
     response = check_social_pack_quality(
-        social_pack=raw_pack,
+        social_pack=eval_pack,
         facts=facts if facts else None,
         brand_voice=brand_voice,
         allowed_domains=allowed_domains,
@@ -209,6 +269,6 @@ async def run_content_quality_check(ctx: RunContext) -> OperationOutcome:
 
     return OperationOutcome(
         result=response.model_dump(mode="json"),
-        evidence=[],
+        evidence=evidence,
         warnings=warnings,
     )

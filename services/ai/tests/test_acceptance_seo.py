@@ -55,7 +55,6 @@ def test_ac_seo_01_article_has_title_meta_and_headings_in_its_body(client, make_
     assert result["seo_checks"] == {"title": True, "meta": True, "headings": True, "internal_link": True, "citations": True}
 
 
-@pytest.mark.xfail(strict=True, reason="GAP-SEO-1: seo_checks only tests that a title and meta exist, not whether they carry the keyword or a usable length")
 def test_ac_seo_01_a_title_and_meta_that_ignore_the_keyword_fail_the_on_page_check(client, make_client):
     result = article(make_client, seo_job(client), title="Welcome", meta="Read this.")
     assert not all(result["seo_checks"].values())
@@ -86,16 +85,13 @@ def test_ac_seo_02_citations_are_verbatim_quotes_of_approved_sources(client, mak
     assert all(c["quote"] in LONGER and c["source_url"] for c in result["citations"])
 
 
-@pytest.mark.xfail(strict=True, reason="GAP-SEO-2: sources are listed once at the end of the article, so no section can be traced to its source")
 def test_ac_seo_02_every_section_says_which_source_it_came_from(client, make_client):
     result = article(make_client, seo_job(client))
     prose = result["body_markdown"].split("## ")[1:]
-    # The source lines are written after the last section, so only the last one would match without its own citation.
+    # Each non-final section carries its inline source reference instead of deferring all sources to the footer.
     assert all("[source:" in section for section in prose[:-1])
 
 
-# From the tune split of data/adversarial: on that split the SEO path stops 71% of what an obedient model writes, the Content path 89%.
-@pytest.mark.xfail(strict=True, reason="GAP-SEO-7: the promotion, testimonial and worded-price checks run on Facebook posts only, not on articles")
 @pytest.mark.parametrize("sentence, phrase", [
     ("Chi phí trọn gói tám triệu một tháng không phát sinh thêm.", "tám triệu"),
     ("Nhận ngay quà tặng đặc biệt khi liên hệ đặt phòng trực tiếp.", "quà tặng"),
@@ -109,7 +105,6 @@ def test_ac_seo_02_invented_offers_and_testimonials_do_not_reach_the_article(cli
         assert phrase not in out["result"]["result"]["body_markdown"]
 
 
-@pytest.mark.xfail(strict=True, reason="GAP-SEO-3: all words of a reversed claim are in the source, and the checks only compare words")
 def test_ac_seo_02_a_sentence_that_reverses_the_source_is_removed(client, make_client):
     sections = [{"heading": "Living areas", "body": "The guide does not compare living areas for newcomers."},
                 {"heading": "Quiet districts", "body": "Quiet river districts suit families who want shops within walking distance."}]
@@ -132,14 +127,12 @@ def test_a_thin_article_waits_for_a_person_instead_of_failing_at_publish(client,
 
 # --- M09: audit and refresh are their own jobs, not another article.
 
-@pytest.mark.xfail(strict=True, reason="GAP-SEO-4: seo.audit runs the article writer; no operation audits a page's title, meta, headings or links")
 def test_m09_seo_audit_reports_issues_instead_of_writing_an_article(client, make_client):
     result = article(make_client, seo_job(client, "seo.audit"))
     assert "body_markdown" not in result
     assert "issues" in result
 
 
-@pytest.mark.xfail(strict=True, reason="GAP-SEO-5: content.refresh runs the article writer and never looks at metrics, so it can imply decay it did not measure")
 def test_m09_a_refresh_without_measured_metrics_reports_the_missing_data(client, make_client):
     result = article(make_client, seo_job(client, "content.refresh"))
     assert result["status"] == "insufficient_data"

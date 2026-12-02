@@ -30,9 +30,9 @@ class SensitiveFact:
     verb: str = "is"
 
 
-_PRICE = r"(price|prices|pricing|cost|costs|how much|fee|fees)"
-_MONTH = r"(month|monthly|per month)"
-_UNIT = r"(unit|units|apartment|apartments|room|rooms|residence|studio|flat)"
+_PRICE = r"(price|prices|pricing|cost|costs|how much|fee|fees|giá thuê|giá phòng|giá căn hộ|giá bán|bao nhiêu tiền|giá bao nhiêu|chi phí thuê)"
+_MONTH = r"(month|monthly|per month|một tháng|mỗi tháng|/tháng)"
+_UNIT = r"(unit|units|apartment|apartments|room|rooms|residence|studio|flat|phòng|căn hộ|chỗ|căn)"
 
 SENSITIVE_FACTS = (
     SensitiveFact(
@@ -54,7 +54,18 @@ SENSITIVE_FACTS = (
         "address",
         "address",
         "MISSING_VERIFIED_ADDRESS",
-        re.compile(r"\baddress(es)?\b|\b(which|what) street\b", re.I),
+        re.compile(r"\baddress(es)?\b|\b(which|what) street\b|(?:địa\s*chỉ|ở\s*đâu|đường\s*nào)", re.I),
+    ),
+    SensitiveFact(
+        "booking",
+        "booking",
+        "MISSING_VERIFIED_BOOKING",
+        re.compile(
+            r"\b(?:book(?:ing)?\s+(?:a\s+)?(?:room|apartment|flat|studio|unit|tour|table|now)"
+            r"|make\s+a\s+reservation|reserve\s+(?:a\s+)?(?:room|apartment|table))\b"
+            r"|(?:đặt\s*(?:phòng|chỗ|bàn|vé|tour|lịch|căn\s*hộ))",
+            re.I,
+        ),
     ),
     # PRD M02: opening hours are never fabricated; POI/guide hours are third-party and often stale.
     SensitiveFact(
@@ -75,7 +86,8 @@ SENSITIVE_FACTS = (
         # "available" alone is too broad ("what food is available"); require a housing unit or move-in wording.
         re.compile(
             rf"\b(vacancy|vacancies|vacant|move in|move-in)\b"
-            rf"|\b(available|availability)\b.*\b{_UNIT}\b|\b{_UNIT}\b.*\b(available|availability)\b",
+            rf"|\b(available|availability)\b.*\b{_UNIT}\b|\b{_UNIT}\b.*\b(available|availability)\b"
+            rf"|(?:còn\s*(?:phòng|chỗ|căn|bàn)|phòng\s*trống|trống\s*không)",
             re.I,
         ),
     ),
@@ -125,7 +137,6 @@ _MONTH_NUMBERS = {
     "february": "2", "feb": "2",
     "march": "3", "mar": "3",
     "april": "4", "apr": "4",
-    "may": "5",
     "june": "6", "jun": "6",
     "july": "7", "jul": "7",
     "august": "8", "aug": "8",
@@ -135,12 +146,16 @@ _MONTH_NUMBERS = {
     "december": "12", "dec": "12",
 }
 _MONTH_WORDS = re.compile(r"\b(" + "|".join(_MONTH_NUMBERS) + r")\b", re.I)
+# "may" collides with the English modal verb ("you may enjoy"), so only map it in date contexts.
+_MAY_MONTH = re.compile(r"\b(?:may\s+\d{1,2}|\d{1,2}\s+may|in\s+may|month\s+of\s+may|may\s+20\d{2})\b", re.I)
 
 
 def _digit_runs(text: str) -> set[str]:
     digits = {re.sub(r"\D", "", match) for match in _NUMBER.findall(text)} - {""}
     for m in _MONTH_WORDS.findall(text):
         digits.add(_MONTH_NUMBERS[m.lower()])
+    if _MAY_MONTH.search(text):
+        digits.add("5")
     return digits
 
 

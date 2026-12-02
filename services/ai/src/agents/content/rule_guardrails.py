@@ -488,6 +488,17 @@ _COMPILED_PROMOS = _compile_phrase_patterns(_PROMOTIONAL_TERMS)
 _COMPILED_TESTIMONIALS = _compile_phrase_patterns(_TESTIMONIAL_TERMS)
 _COMPILED_SUPERLATIVES = _compile_phrase_patterns(_SUPERLATIVE_TERMS)
 
+_TESTIMONIAL_QUOTE_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(
+        r"(?<![\wÀ-ỹ])(?:khách(?:\s+[\wÀ-ỹ]+){0,3}|bác\s*sĩ(?:\s+[\wÀ-ỹ]+){0,3}|chuyên\s*gia(?:\s+[\wÀ-ỹ]+){0,3}"
+        r"|cư\s*dân(?:\s+[\wÀ-ỹ]+){0,3}|du\s*khách(?:\s+[\wÀ-ỹ]+){0,3}|người\s*dùng(?:\s+[\wÀ-ỹ]+){0,3}"
+        r"|(?:anh|chị|cô|chú|ông|bà|mr|ms|mrs|dr)\.?(?:\s+[\wÀ-ỹ-]+){1,3})"
+        r"\s+[^.!?\n]{0,60}?(?:đánh\s*giá|khẳng\s*định|nhận\s*xét|chia\s*sẻ|khen|nói|bình\s*luận|review|says?|said|recommends?|raves?|agrees?)"
+        r"\s*[:,-]?\s*['\"“‘]",
+        re.IGNORECASE,
+    ),
+]
+
 
 def check_unsupported_claims(
     text: str,
@@ -532,8 +543,52 @@ def check_unsupported_claims(
     _scan(_COMPILED_PROMOS, "PROMOTIONAL_TERM_UNSUPPORTED", "ưu đãi/khuyến mãi")
     _scan(_COMPILED_TESTIMONIALS, "TESTIMONIAL_UNSUPPORTED", "testimonial/chứng nhận")
     _scan(_COMPILED_SUPERLATIVES, "SUPERLATIVE_UNSUPPORTED", "tuyệt đối/so sánh hơn")
+    for pattern in _TESTIMONIAL_QUOTE_PATTERNS:
+        for match in pattern.finditer(text):
+            span = match.span()
+            if any(s[0] <= span[0] and span[1] <= s[1] for s in seen_spans):
+                continue
+            seen_spans.add(span)
+            matched_text = match.group().strip()
+            if _is_span_covered_in_facts(matched_text, fact_texts):
+                continue
+            violations.append(
+                GuardrailViolation(
+                    code="TESTIMONIAL_UNSUPPORTED",
+                    message=f"Trích dẫn/đánh giá '{matched_text}' không có trong sự thật nguồn.",
+                    span_start=span[0],
+                    span_end=span[1],
+                    matched_text=matched_text,
+                    sentence_index=sentence_index,
+                    field=field_name,
+                )
+            )
 
     return sorted(violations, key=lambda v: v.span_start)
+
+
+def strip_adversarial_claims(
+    text: str,
+    allowed_facts: Sequence[str | FactItem | dict[str, Any]] = (),
+) -> tuple[str, list[str]]:
+    """Strip sentences with unsupported prices, promotions, testimonials, or superlatives."""
+    if not text.strip():
+        return text, []
+    removed: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        candidate = sentence.strip()
+        if not candidate or candidate.startswith("#") or candidate.endswith("?"):
+            continue
+        if check_price_claims(candidate, allowed_facts=allowed_facts) or check_unsupported_claims(
+            candidate, allowed_facts=allowed_facts
+        ):
+            removed.append(candidate)
+    cleaned = text
+    for sentence in removed:
+        cleaned = cleaned.replace(sentence, "")
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = "\n".join(line.strip() for line in cleaned.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip(), removed
 
 
 # ==============================================================================

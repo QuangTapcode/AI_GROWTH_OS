@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tickAutomation } from '../../src/modules/campaignPlans/automation';
+import { createArtifactRevision } from '../../src/modules/tasks/repository';
 import { persistCommunityLead } from '../../src/modules/community/leads';
 import { CommunityService } from '../../src/modules/community/service';
 import { ensureBaselineArtifact, ensureMeasurementArtifacts } from '../../src/modules/site/measurement';
@@ -71,14 +72,13 @@ describe.skipIf(process.env.RUN_AUTOMATION_DB !== '1')('agent results on disposa
     expect(lead).toMatchObject({ contact_email: 'real.person@example.test', lead_owner: owner, utm_source: 'community', lead_status: 'New' });
   });
 
-  // GAP-COM-7: with no contact details the lead gets a made-up community.<id>@tripc.internal, which sales cannot tell from a real one by its status.
-  it.fails('a lead with no contact details does not get an invented address', async () => {
+  it('a lead with no contact details does not get an invented address', async () => {
     const lead = await leadFrom('I want to rent a flat', proposal);
-    expect(lead.contact_email).not.toMatch(/@tripc\.internal$/);
+    expect(lead.contact_email ?? '').not.toMatch(/@tripc\.internal$/);
+    expect(lead.contact_email).toBeNull();
   });
 
-  // GAP-COM-7: interest_topic is the same constant for every Community lead.
-  it.fails('a lead says what the person asked about', async () => {
+  it('a lead says what the person asked about', async () => {
     const lead = await leadFrom('Do you know a coworking space with a monthly pass?', { ...proposal, contact: { email: 'real.person@example.test' } });
     expect(lead.interest_topic).toMatch(/coworking/i);
   });
@@ -105,9 +105,7 @@ describe.skipIf(process.env.RUN_AUTOMATION_DB !== '1')('agent results on disposa
       [randomUUID(), ws, JSON.stringify({ sources: [{ source_id: randomUUID(), version: 1 }] })]);
   }
 
-  // GAP-COM-9: seen on a copy of the real data: 15 of 25 messages, 3 of them leads who asked to be contacted, were cancelled by the
-  // first new context and stayed 'queued' for good, with no lead stored and nobody told. Blog sync can issue a context any day.
-  it.fails('a customer waiting for a person is not dropped when the knowledge context changes', async () => {
+  it('a customer waiting for a person is not dropped when the knowledge context changes', async () => {
     const m = await waitingForAPerson({ status: 'insufficient_data', missing_facts: ['verified_fact:monthly_rent', 'verified_lead_owner_and_consent'],
       reply: 'A human needs to review it.', escalation_required: true, lead_proposal: proposal });
     await newContextIssued(m.ws, m.ctx);
@@ -117,16 +115,14 @@ describe.skipIf(process.env.RUN_AUTOMATION_DB !== '1')('agent results on disposa
     expect(stillOpen).toBe(true);
   });
 
-  // GAP-COM-10: seen on a copy of the real data: "Can I book a room now?" got "You can book a room now..." and was marked replied by auto-approval.
-  it.fails('with auto-approval on, a reply about a booking still waits for a person', async () => {
+  it('with auto-approval on, a reply about a booking still waits for a person', async () => {
     const m = await waitingForAPerson({ auto: true, status: 'insufficient_data', missing_facts: ['verified_lead_owner_and_consent'],
       reply: 'You can book a room now.', escalation_required: true, lead_proposal: proposal });
     await tickAutomation(db, m.ws);
     expect((await db.query('SELECT status FROM workflow_tasks WHERE id=$1', [m.task])).rows[0].status).toBe('awaiting_approval');
   });
 
-  // GAP-COM-8: the scheduler's path sends history; POST /community/messages with its default auto_enqueue does not.
-  it.fails('a follow-up sent straight to the queue carries the same history as one picked up by the scheduler', async () => {
+  it('a follow-up sent straight to the queue carries the same history as one picked up by the scheduler', async () => {
     const { ws, ctx } = await newWorkspace();
     await db.query(`INSERT INTO community_messages(workspace_id,platform,author_name,author_contact,content,status) VALUES($1,'manual','Customer','same-person','Where can I eat?','replied')`, [ws]);
     const { task_id } = await new CommunityService(db).receiveMessage(ws, owner, { platform: 'manual', author_name: 'Customer', author_contact: 'same-person', content: 'Which one suits a family?' });
@@ -147,5 +143,60 @@ describe.skipIf(process.env.RUN_AUTOMATION_DB !== '1')('agent results on disposa
     const first = await ensureMeasurementArtifacts(db, ws, ctx, 24);
     await ensureBaselineArtifact(db, ws, ctx, first.metrics_artifact_id);
     expect((await ensureMeasurementArtifacts(db, ws, ctx, 24)).metrics_artifact_id).toBe(first.metrics_artifact_id);
+  });
+
+  it('editing an artifact creates a new version and revokes prior approvals', async () => {
+    const { ws, ctx } = await newWorkspace();
+    const task = randomUUID();
+    const art = randomUUID();
+    const approval = randomUUID();
+    const hash = art.replace(/-/g, '').padEnd(64, '0');
+    await db.query(
+      `INSERT INTO workflow_tasks(id,workspace_id,role,operation,status,input_version,context_snapshot_id,payload,result_ref)
+       VALUES($1,$2,'seo','seo.local_draft','awaiting_approval',1,$3,'{}',$4)`,
+      [task, ws, ctx, art],
+    );
+    await db.query(
+      `INSERT INTO content_artifacts(id,workspace_id,task_id,version,content_hash,context_snapshot_id,role,operation,artifact_type,title,storage,payload,evidence)
+       VALUES($1,$2,$3,1,$4,$5,'seo','seo.local_draft','article','Original SEO Title','postgres_ledger',$6,'[]')`,
+      [art, ws, task, hash, ctx, JSON.stringify({ title: 'Original SEO Title', body: 'Initial body' })],
+    );
+    await db.query(
+      `INSERT INTO approvals(id,workspace_id,target_type,target_id,target_version,target_hash,status,decision,actor_id,actor_role)
+       VALUES($1,$2,'artifact',$3,1,$4,'approved','approve',$5,'owner')`,
+      [approval, ws, art, hash, owner],
+    );
+
+    const runInTestTx = async <T>(fn: (client: import('pg').PoolClient) => Promise<T>): Promise<T> => {
+      const client = await db.connect();
+      try {
+        await client.query('BEGIN');
+        const out = await fn(client);
+        await client.query('COMMIT');
+        return out;
+      } catch (e) {
+        await client.query('ROLLBACK');
+        throw e;
+      } finally {
+        client.release();
+      }
+    };
+
+    const revised = await createArtifactRevision(
+      ws,
+      art,
+      owner,
+      { title: 'Updated SEO Title v2', payload: { title: 'Updated SEO Title v2', body: 'Revised content' } },
+      runInTestTx as unknown as typeof import('../../src/lib/db').withTransaction,
+    );
+    expect(revised.id).not.toBe(art);
+    expect(revised.version).toBe(2);
+    expect(revised.title).toBe('Updated SEO Title v2');
+
+    const oldApproval = (await db.query('SELECT status, invalidated_reason FROM approvals WHERE id=$1', [approval])).rows[0];
+    expect(oldApproval).toEqual({ status: 'revoked', invalidated_reason: 'ARTIFACT_EDITED' });
+
+    const taskAfter = (await db.query('SELECT result_ref, status FROM workflow_tasks WHERE id=$1', [task])).rows[0];
+    expect(taskAfter).toEqual({ result_ref: revised.id, status: 'awaiting_approval' });
   });
 });

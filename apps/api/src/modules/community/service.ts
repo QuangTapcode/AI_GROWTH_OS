@@ -146,7 +146,7 @@ export async function conversationHistory(pool: Pick<Pool, 'query'>, workspaceId
        CROSS JOIN cur
        LEFT JOIN content_artifacts a ON a.workspace_id = m.workspace_id AND a.task_id = m.task_id
       WHERE m.workspace_id = $1 AND m.platform = $2 AND m.author_contact = $3 AND m.id <> $4
-        AND m.task_id IS NOT NULL
+        AND (m.task_id IS NOT NULL OR m.status = 'replied')
         AND m.received_at <= cur.received_at
         AND m.received_at > cur.received_at - make_interval(mins => $5::int)
         AND (cur.sender_id IS NULL OR m.metadata->>'sender_id' = cur.sender_id)

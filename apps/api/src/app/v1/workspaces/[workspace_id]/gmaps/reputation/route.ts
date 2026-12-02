@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleMapsSpecialistService } from '../../../../../../modules/gmaps/specialist';
+import { handleApiError } from '@/lib/errors';
+import { readJsonBody, requireWorkspaceRole } from '@/lib/workspaceRoute';
+import { GoogleMapsSpecialistService } from '@/modules/gmaps/specialist';
 
 export async function GET(
   request: NextRequest,
   { params }: { params: { workspace_id: string } }
 ) {
   try {
+    await requireWorkspaceRole(request, params.workspace_id);
     const service = new GoogleMapsSpecialistService();
     const [overview, items, agentArtifacts] = await Promise.all([
       service.getOverview(params.workspace_id),
@@ -13,11 +16,8 @@ export async function GET(
       service.listExistingAgentArtifacts(params.workspace_id, 30),
     ]);
     return NextResponse.json({ ok: true, overview, items, agent_artifacts: agentArtifacts });
-  } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, error: error?.message || 'Failed to fetch Google Maps reputation' },
-      { status: 500 }
-    );
+  } catch (error) {
+    return handleApiError(error);
   }
 }
 
@@ -26,13 +26,14 @@ export async function POST(
   { params }: { params: { workspace_id: string } }
 ) {
   try {
-    const body = await request.json().catch(() => ({}));
+    await requireWorkspaceRole(request, params.workspace_id, ['owner', 'editor']);
+    const body = ((await readJsonBody(request).catch(() => ({}))) ?? {}) as Record<string, unknown>;
     const service = new GoogleMapsSpecialistService();
 
     if (body.action === 'rewrite_with_agent') {
       const result = await service.rewritePostsWithExistingAgents(params.workspace_id, {
-        postId: body.post_id,
-        sourceArtifactId: body.source_artifact_id,
+        postId: typeof body.post_id === 'string' ? body.post_id : undefined,
+        sourceArtifactId: typeof body.source_artifact_id === 'string' ? body.source_artifact_id : undefined,
         rewriteAllTemplates: Boolean(body.rewrite_all_templates),
       });
       return NextResponse.json({ ok: true, ...result });
@@ -51,11 +52,7 @@ export async function POST(
     }
 
     return NextResponse.json({ ok: false, error: 'Unsupported action' }, { status: 400 });
-  } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, error: error?.message || 'Failed to process agent action' },
-      { status: 500 }
-    );
+  } catch (error) {
+    return handleApiError(error);
   }
 }
-

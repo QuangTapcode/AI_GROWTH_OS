@@ -285,7 +285,7 @@ export async function persistCommunityLead(
   const contactEmail =
     proposal.contact?.email ||
     (msgRow?.author_contact?.includes('@') ? msgRow.author_contact : null) ||
-    `community.${artifactId.slice(0, 8)}@tripc.internal`;
+    null;
 
   const contactName = msgRow?.author_name || 'Community Member';
   // A direct message's author_contact is a platform user id, not a phone number.
@@ -293,7 +293,8 @@ export async function persistCommunityLead(
     proposal.contact?.phone ||
     (!direct && !msgRow?.author_contact?.includes('@') ? msgRow?.author_contact : null);
 
-  const interestTopic = 'Housing & Community Consultation';
+  const rawTopic = msgRow?.content?.replace(/\s+/g, ' ').trim();
+  const interestTopic = rawTopic ? rawTopic.slice(0, 100) : 'Community Consultation';
   const notes = `Lead originated from Community inquiry: "${(msgRow?.content || 'Community question').slice(0, 200)}". Reply draft: "${(artifactRow.payload?.result?.reply || '').slice(0, 200)}"`;
 
   const idempotencyKey = `community-lead-${artifactId}`;

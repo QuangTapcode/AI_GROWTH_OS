@@ -5,7 +5,8 @@ from ...app.providers import ProviderError
 from ...app.runtime import OperationError, OperationOutcome
 from ...app.schemas import EvidenceRef
 from ...guardrails.facts import has_price_claim, sensitive_keys_in
-from ...guardrails.support import strip_unsupported
+from ...guardrails.support import strip_unfaithful, strip_unsupported
+from ..content.rule_guardrails import strip_adversarial_claims
 from ...rag.ingest import document_embedding_input, query_embedding_input
 from ...rag.retrieval import cosine, eligible_sources, lexical_overlap, terms, _STOPWORDS
 from ..contracts import aware_past, call_draft, call_grounded_draft, ensure_grounded, result_fields, validate_context
@@ -360,15 +361,48 @@ def welcome_needed(reply: str, greeting: str) -> bool:
     return not reply or (bool(_VIETNAMESE_LETTER.search(reply)) and not plain_words(greeting) & _VIETNAMESE_GREETING)
 
 
+_BOOKING_HOUSING_INTENT = re.compile(
+    r"\b(?:rent|lease|book|reserve|apartment|flat|studio|room|housing|move in)\b"
+    r"|(?:thuê|đặt\s*(?:phòng|chỗ|vé|tour)|căn\s*hộ|tư\s*vấn)",
+    re.IGNORECASE,
+)
+_LOCAL_INFO_INTENT = re.compile(
+    r"\b(?:which|where|what|how|guide|area|district|neighborhood|suitable|recommend|live|visit)\b"
+    r"|(?:ở\s*đâu|khu\s*vực|nào|gợi\s*ý|kinh\s*nghiệm)",
+    re.IGNORECASE,
+)
+
+
 def extract_contact_info(text: str) -> dict[str, str] | None:
     contact: dict[str, str] = {}
     phone_match = re.search(r"(?:(?:\+84|0)[3|5|7|8|9])\d{8}\b", text)
+    if not phone_match:
+        phone_match = re.search(r"(?<!\w)\+\d{1,3}(?:[\s.-]?\d{2,5}){2,5}\b", text)
     if phone_match:
-        contact["phone"] = phone_match.group(0)
+        contact["phone"] = re.sub(r"\s+", " ", phone_match.group(0)).strip()
     email_match = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text)
     if email_match:
         contact["email"] = email_match.group(0)
     return contact if contact else None
+
+
+def classify_community_intent(question: str, contact: dict[str, str] | None, sensitive: list) -> tuple[str, int]:
+    q = question.strip()
+    if is_insult(q) or is_reaction_only(q):
+        return "feedback_or_reaction", 5
+    if is_greeting(q) and len(plain_words(q)) <= 5:
+        return "greeting", 10
+    if contact and _BOOKING_HOUSING_INTENT.search(q):
+        return "high_intent_lead", 95
+    if contact:
+        return "lead_contact_inquiry", 85
+    if sensitive or _BOOKING_HOUSING_INTENT.search(q):
+        return "housing_or_booking_inquiry", 80
+    if LEAD_INTENT.search(q):
+        return "consultation_request", 70
+    if _LOCAL_INFO_INTENT.search(q):
+        return "local_guide_question", 45
+    return "general_inquiry", 25
 
 
 def denies_for_the_business(reply: str, company: str) -> bool:
@@ -386,6 +420,8 @@ def finished_reply(reply: str, question: str, grounding: list[str], company: str
     # stripping Vietnamese sentences against English grounding would erase valid Vietnamese translations.
     if not is_vietnamese_question(question):
         clean, _ = strip_unsupported(clean, grounding)
+    clean, _ = strip_unfaithful(clean, grounding, [company] if company else ())
+    clean, _ = strip_adversarial_claims(clean, grounding)
     return clean
 
 
@@ -622,6 +658,7 @@ async def run_community(ctx):
 
     intent = LEAD_INTENT.search(p.question)
     contact = extract_contact_info(p.question)
+    detected_intent, intent_score = classify_community_intent(p.question, contact, sensitive)
 
     proposal = None
     if intent or contact:
@@ -645,5 +682,7 @@ async def run_community(ctx):
         escalation_required=bool(missing),
         escalation_reason="missing_verified_context_or_lead_handoff" if missing else None,
         lead_proposal=proposal,
+        intent=detected_intent,
+        intent_score=intent_score,
     )
     return OperationOutcome(result=result.model_dump(mode="json"), evidence=evidence, warnings=warnings)

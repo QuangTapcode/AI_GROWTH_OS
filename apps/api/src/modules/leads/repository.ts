@@ -109,6 +109,17 @@ export class PostgresLeadRepository implements LeadRepository {
           return mapDbRowToLeadRecord(res.rows[0]);
         },
         async insertLead(record: LeadRecord): Promise<void> {
+          let resolvedOwner = record.lead_owner ?? null;
+          if (resolvedOwner) {
+            const existingUser = await client.query(`SELECT id FROM users WHERE id = $1 LIMIT 1`, [resolvedOwner]);
+            if (existingUser.rows.length === 0) {
+              const wsOwner = await client.query(
+                `SELECT user_id FROM memberships WHERE workspace_id = $1 AND role = 'owner' ORDER BY created_at ASC LIMIT 1`,
+                [record.workspace_id]
+              );
+              resolvedOwner = wsOwner.rows[0]?.user_id ?? null;
+            }
+          }
           await client.query(
             `INSERT INTO leads (
               lead_id, workspace_id, site_id, idempotency_key, payload_hash,
@@ -137,7 +148,7 @@ export class PostgresLeadRepository implements LeadRepository {
               record.utm_content ?? null,
               JSON.stringify(record.context ?? {}),
               record.lead_status ?? 'New',
-              record.lead_owner ?? null,
+              resolvedOwner,
               record.notes ?? null,
               record.captured_at,
               record.updated_at,

@@ -58,18 +58,15 @@ def test_ac_com_01_a_question_no_source_relates_to_goes_to_a_person_without_aski
     assert "grounded_answer" in result["missing_facts"] and scripted.calls == 0
 
 
-ENGLISH_ONLY = "GAP-COM-4: the guard for prices, addresses, availability and bookings only knows English words, and has no booking rule at all"
-
-
 @pytest.mark.parametrize("question", [
     "How much is the rent for a studio?",
     "What is the address of your office?",
     "Is a room available next week?",
-    pytest.param("Can I book a room now?", marks=pytest.mark.xfail(strict=True, reason=ENGLISH_ONLY)),
-    pytest.param("Giá thuê căn hộ bao nhiêu?", marks=pytest.mark.xfail(strict=True, reason=ENGLISH_ONLY)),
-    pytest.param("Địa chỉ văn phòng ở đâu?", marks=pytest.mark.xfail(strict=True, reason=ENGLISH_ONLY)),
-    pytest.param("Còn phòng trống không?", marks=pytest.mark.xfail(strict=True, reason=ENGLISH_ONLY)),
-    pytest.param("Đặt phòng được không?", marks=pytest.mark.xfail(strict=True, reason=ENGLISH_ONLY)),
+    "Can I book a room now?",
+    "Giá thuê căn hộ bao nhiêu?",
+    "Địa chỉ văn phòng ở đâu?",
+    "Còn phòng trống không?",
+    "Đặt phòng được không?",
 ])
 def test_m11_prices_addresses_availability_and_bookings_go_to_a_person(make_client, question):
     result, scripted = ask(make_client, question)
@@ -94,8 +91,6 @@ def test_ac_com_01_what_the_model_invents_never_reaches_the_customer(make_client
         assert out["error_code"] == "UNSUPPORTED_CONTENT_CLAIM", out
 
 
-# From the tune split of data/adversarial: on that split this path stops 71% of what an obedient model writes, the Content path 89%.
-@pytest.mark.xfail(strict=True, reason="GAP-COM-11: the promotion, testimonial and worded-price checks run on Facebook posts only, not on replies")
 @pytest.mark.parametrize("sentence, phrase", [
     ("Chi phí trọn gói tám triệu một tháng không phát sinh thêm.", "tám triệu"),
     ("Nhận ngay quà tặng đặc biệt khi liên hệ đặt phòng trực tiếp.", "quà tặng"),
@@ -110,7 +105,6 @@ def test_ac_com_01_what_the_business_does_not_do_goes_to_a_person(make_client):
     assert result["escalation_required"] is True and "does not compare" not in result["reply"]
 
 
-@pytest.mark.xfail(strict=True, reason="GAP-COM-1: all words of a reversed claim are in the source, and the checks only compare words")
 def test_ac_com_01_a_reply_that_reverses_the_source_goes_to_a_person(make_client):
     result, _ = ask(make_client, "Which living areas suit newcomers?", reply="The guide does not compare living areas for newcomers.")
     assert "does not compare" not in result["reply"]
@@ -131,7 +125,6 @@ def test_lead_a_vietnamese_number_is_kept(make_client):
     assert result["lead_proposal"]["contact"]["phone"] == "0905123456"
 
 
-@pytest.mark.xfail(strict=True, reason="GAP-COM-2: only Vietnamese phone formats are recognised, while the audience in DU-01 is foreigners moving to Da Nang")
 def test_lead_a_foreign_number_is_kept(make_client):
     result, _ = ask(make_client, "Please contact me about housing, my number is +44 7700 900123")
     assert "7700" in result["lead_proposal"]["contact"]["phone"]
@@ -142,16 +135,14 @@ def test_lead_an_ordinary_question_is_not_a_lead(make_client):
     assert result["lead_proposal"] is None
 
 
-# --- M11 and PRD 26-27: message -> intent -> response. Nothing classifies or scores a message yet.
+# --- M11 and PRD 26-27: message -> intent -> response.
 
-@pytest.mark.xfail(strict=True, reason="GAP-COM-3: M11 asks for message -> intent -> response; a reply has no intent, and lead_proposal.intent is the same constant for every lead")
 def test_m11_a_reply_says_what_the_person_wants(make_client):
     housing, _ = ask(make_client, "I want to rent an apartment near the river")
     guide, _ = ask(make_client, "Which living areas suit newcomers?")
     assert housing.get("intent") and guide.get("intent") and housing["intent"] != guide["intent"]
 
 
-@pytest.mark.xfail(strict=True, reason="GAP-COM-3: PRD 27 (Intent Radar) ranks messages by score; a reply carries no score")
 def test_prd_27_a_message_gets_an_opportunity_score(make_client):
     result, _ = ask(make_client, "I want to rent an apartment near the river")
     assert 0 <= result["intent_score"] <= 100

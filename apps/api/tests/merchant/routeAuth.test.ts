@@ -8,18 +8,20 @@ import { NextRequest } from "next/server";
 const WS = "33333333-3333-4333-8333-333333333333";
 const ID = "44444444-4444-4444-8444-444444444444";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Handler = (req: NextRequest, ctx: any) => Promise<Response>;
+type RouteParams = { workspace_id: string; lead_id: string; entry_id: string; post_id: string; artifact_id: string };
+type RouteLoader = () => Promise<Record<string, (req: NextRequest, ctx: { params: RouteParams }) => Promise<Response>>>;
 
-const routes: Array<[string, () => Promise<any>, string[]]> = [
+const routes: Array<[string, RouteLoader, string[]]> = [
+  ["artifacts/:id", () => import("@/app/v1/workspaces/[workspace_id]/artifacts/[artifact_id]/route"), ["GET", "PATCH"]],
   ["admin/llm-config", () => import("@/app/v1/workspaces/[workspace_id]/admin/llm-config/route"), ["GET", "POST"]],
   ["admin/llm-config/test-ping", () => import("@/app/v1/workspaces/[workspace_id]/admin/llm-config/test-ping/route"), ["POST"]],
-  ["gmaps/reputation", () => import("@/app/v1/workspaces/[workspace_id]/gmaps/reputation/route"), ["GET"]],
+  ["gmaps/reputation", () => import("@/app/v1/workspaces/[workspace_id]/gmaps/reputation/route"), ["GET", "POST"]],
   ["gmaps/sync", () => import("@/app/v1/workspaces/[workspace_id]/gmaps/sync/route"), ["POST"]],
   ["gmaps/reviews/reply", () => import("@/app/v1/workspaces/[workspace_id]/gmaps/reviews/reply/route"), ["POST"]],
   ["gmaps/posts", () => import("@/app/v1/workspaces/[workspace_id]/gmaps/posts/route"), ["GET", "POST"]],
+  ["gmaps/bot", () => import("@/app/v1/workspaces/[workspace_id]/gmaps/bot/route"), ["GET", "POST"]],
   ["gmaps/menu", () => import("@/app/v1/workspaces/[workspace_id]/gmaps/menu/route"), ["POST"]],
-  ["assets/drive/queue", () => import("@/app/v1/workspaces/[workspace_id]/assets/drive/queue/route"), ["GET"]],
+  ["assets/drive/queue", () => import("@/app/v1/workspaces/[workspace_id]/assets/drive/queue/route"), ["GET", "POST", "DELETE"]],
   ["assets/drive/sync", () => import("@/app/v1/workspaces/[workspace_id]/assets/drive/sync/route"), ["POST"]],
   ["assets/drive/publish", () => import("@/app/v1/workspaces/[workspace_id]/assets/drive/publish/route"), ["POST"]],
   ["assets/drive/folder", () => import("@/app/v1/workspaces/[workspace_id]/assets/drive/folder/route"), ["PUT"]],
@@ -49,7 +51,7 @@ describe("Route 8 agent merchant yêu cầu đăng nhập", () => {
           method,
           ...(method === "GET" ? {} : { body: "{}", headers: { "content-type": "application/json" } }),
         });
-        const res = await mod[method](req, { params: { workspace_id: WS, lead_id: ID, entry_id: ID, post_id: ID } });
+        const res = await mod[method](req, { params: { workspace_id: WS, lead_id: ID, entry_id: ID, post_id: ID, artifact_id: ID } });
         expect(res.status).toBe(401);
       });
     }

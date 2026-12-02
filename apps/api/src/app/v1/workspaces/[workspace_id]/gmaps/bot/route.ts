@@ -1,17 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError } from '@/lib/errors';
+import { readJsonBody, requireWorkspaceRole } from '@/lib/workspaceRoute';
 import {
   checkGMapsBotSessionFast,
   publishGMapsPostWithBot,
   runGMapsBotScript,
-} from '../../../../../../modules/gmaps/botRunner';
-import { GoogleMapsSpecialistService } from '../../../../../../modules/gmaps/specialist';
+} from '@/modules/gmaps/botRunner';
+import { GoogleMapsSpecialistService } from '@/modules/gmaps/specialist';
 
-export async function GET() {
+export async function GET(
+  request: NextRequest,
+  { params }: { params: { workspace_id: string } }
+) {
   try {
+    await requireWorkspaceRole(request, params.workspace_id);
     const res = checkGMapsBotSessionFast();
     return NextResponse.json(res);
-  } catch (error: any) {
-    return NextResponse.json({ ok: false, error: error?.message || 'Failed to check Google Maps bot' }, { status: 500 });
+  } catch (error) {
+    return handleApiError(error);
   }
 }
 
@@ -20,7 +26,8 @@ export async function POST(
   { params }: { params: { workspace_id: string } }
 ) {
   try {
-    const body = await request.json().catch(() => ({}));
+    await requireWorkspaceRole(request, params.workspace_id, ['owner', 'editor']);
+    const body = ((await readJsonBody(request).catch(() => ({}))) ?? {}) as Record<string, any>;
     const action = body.action || 'post-review';
     const wsId = params.workspace_id;
 
@@ -51,7 +58,7 @@ export async function POST(
     });
 
     return NextResponse.json(result);
-  } catch (error: any) {
-    return NextResponse.json({ ok: false, error: error?.message || 'Failed to run Google Maps bot' }, { status: 500 });
+  } catch (error) {
+    return handleApiError(error);
   }
 }

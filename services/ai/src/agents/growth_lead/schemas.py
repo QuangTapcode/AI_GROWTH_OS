@@ -130,3 +130,6 @@ class CampaignPlan(BaseModel):
     priority: dict | None = None
     strategy_alignment: dict | None = None
     community_growth_plan: CommunityGrowthPlan | None = None
+    plan_horizon_days: int = 30
+    plan_version: int = 1
+    thirty_day_roadmap: list[dict] = Field(default_factory=list, max_length=4)

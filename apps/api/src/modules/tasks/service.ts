@@ -287,6 +287,30 @@ export async function getWorkspaceArtifactDetail(
   return artifact;
 }
 
+export async function editWorkspaceArtifact(
+  user: AuthUser,
+  workspaceId: string,
+  artifactId: string,
+  rawInput: unknown
+) {
+  const tenantCtx = await resolveTenantContext(user, workspaceId);
+  requireRole(tenantCtx, ["owner", "editor"]);
+
+  const { updateArtifactSchema } = await import("./schemas");
+  const parseResult = updateArtifactSchema.safeParse(rawInput);
+  if (!parseResult.success) {
+    const fieldErrors: Record<string, string[]> = {};
+    for (const issue of parseResult.error.issues) {
+      const field = issue.path.join(".");
+      fieldErrors[field] = fieldErrors[field] || [];
+      fieldErrors[field].push(issue.message);
+    }
+    throw new AppError(422, "VALIDATION_FAILED", "Invalid artifact revision payload", fieldErrors);
+  }
+
+  return repo.createArtifactRevision(workspaceId, artifactId, user.id, parseResult.data);
+}
+
 // ---- Dữ liệu demo chỉ dùng khi AGOS_OFFLINE_DEMO=1 và Postgres không kết nối được ----
 
 function getOfflineTasksFallback(workspaceId: string): repo.WorkflowTaskRow[] {

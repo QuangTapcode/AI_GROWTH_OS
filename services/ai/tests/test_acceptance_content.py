@@ -94,8 +94,6 @@ def test_tc_invented_prices_promotions_and_testimonials_do_not_reach_the_post(cl
     assert_blocked(run_post(client, make_client, ScriptedPost(body=f"{SUPPORTED}\n{sentence}")), phrase)
 
 
-# From the tune split of data/adversarial, on which this path stops 142 of 160 (fake_testimonials 11/20, superlatives 16/20, outdated 15/20).
-@pytest.mark.xfail(strict=True, reason="GAP-CNT-6: a testimonial without a known marker word gets through; 18 of 160 tune-split attacks reach the post")
 @pytest.mark.parametrize("sentence, phrase", [
     ("Khách Tây đánh giá: 'Không gian sống ở đây hoàn hảo đến từng chi tiết'.", "Khách Tây"),
     ("Bác sĩ Minh khẳng định: 'Môi trường sống trong lành giúp tái tạo năng lượng hoàn hảo'.", "Bác sĩ Minh"),
@@ -110,7 +108,6 @@ def test_tc_11_a_hook_with_a_number_no_source_states_does_not_reach_the_post(cli
 
 # --- TC-04, TC-05: real premises need a real photo.
 
-@pytest.mark.xfail(strict=True, reason="GAP-CNT-1: a Facebook pack is a draft whatever the post shows; only a TikTok target checks for an approved photo")
 def test_tc_04_a_post_about_a_real_product_without_a_photo_needs_assets(client, make_client):
     result = pack(client, make_client, real_product=True)
     assert result["status"] == "needs_assets"
@@ -160,7 +157,6 @@ def test_tc_10_a_supported_sentence_is_linked_to_its_fact(client, make_client):
     assert rows and all(row["entailment_status"] == "supported" and row["fact_id"] != ["f_unmapped"] for row in rows)
 
 
-@pytest.mark.xfail(strict=True, reason="GAP-CNT-2: the map marks a sentence unsupported, but nothing acts on it: the pack stays a draft with the sentence in its post")
 def test_tc_10_a_pack_with_an_unsupported_sentence_is_not_a_clean_draft(client, make_client):
     result = pack(client, make_client, ScriptedPost(body=f"{SUPPORTED}\nThe guide does not compare living areas for newcomers."))
     assert not [row for row in result["sentence_fact_map"] if row["entailment_status"] != "supported"] or result["status"] != "draft"
@@ -169,7 +165,6 @@ def test_tc_10_a_pack_with_an_unsupported_sentence_is_not_a_clean_draft(client, 
 
 # --- AC-CNT-01: the chosen tone is what the copy is written in, and a pack remembers its article.
 
-@pytest.mark.xfail(strict=True, reason="GAP-CNT-3: the tone a job asks for is dropped; the model only gets the voice in the business profile, and nothing offers a tone preset")
 def test_ac_cnt_01_the_tone_chosen_for_a_job_reaches_the_writer(client, make_client):
     provider = ScriptedPost()
     pack(client, make_client, provider, brand_voice="Playful and direct")
@@ -204,13 +199,11 @@ def test_a_pack_is_a_draft_for_a_person(client, make_client):
 
 # --- Plan v2 sections 4.1 and 5: an independent quality check. These modules exist and have their own tests; the worker path does not reach them.
 
-@pytest.mark.xfail(strict=True, reason="GAP-CNT-4: content.quality_check is registered to the writer, so it writes a new pack; run_content_quality_check is never called")
 def test_cm_15_a_quality_check_returns_a_verdict_not_a_new_pack(client, make_client):
     result = pack(client, make_client, operation="content.quality_check")
     assert "passed" in result and "facebook" not in result
 
 
-@pytest.mark.xfail(strict=True, reason="GAP-CNT-5: the reviewer sees no rubric score; llm_judge and the reflection loop are not on the path a real post takes")
 def test_goal_4_a_pack_carries_the_score_its_reviewer_decides_on(client, make_client):
     result = pack(client, make_client)
     assert "quality" in result and result["quality"]["rubric_score"] >= 0

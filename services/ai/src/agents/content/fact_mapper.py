@@ -330,6 +330,10 @@ def check_factual_entailment(
     combined_facts = " ".join(combined_facts_list).lower()
     sent_clean = sentence.strip().lower()
 
+    from ...guardrails.support import is_polarity_reversed
+    if is_polarity_reversed(sentence, combined_facts_list):
+        return "unsupported", ["Mệnh đề phủ định hoặc đảo ngược cực tính so với fact gốc."]
+
     # --------------------------------------------------------------------------
     # BƯỚC 1: KIỂM TRA LỖI BỊA ĐẶT / SAI LỆCH SỐ LIỆU (UNSUPPORTED)
     # --------------------------------------------------------------------------

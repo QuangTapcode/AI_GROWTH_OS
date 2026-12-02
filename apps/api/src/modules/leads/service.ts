@@ -102,7 +102,7 @@ export async function submitLead(deps: SubmitLeadDeps, req: SubmitLeadRequest): 
         idempotency_key: key.data,
         payload_hash: payloadHash,
         lead_status: 'New',
-        lead_owner: null,
+        lead_owner: site.default_lead_owner ?? null,
         notes: existingContact ? `Returning contact in workspace (previous lead: ${existingContact.id})` : null,
         captured_at: now,
         updated_at: now,

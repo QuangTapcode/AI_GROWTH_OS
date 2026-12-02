@@ -157,6 +157,7 @@ class PerformancePayload(MarketingContext):
     metrics: ArtifactInput | None = None
     baseline_metrics: ArtifactInput | None = None
     experiment: ExperimentSpec | None = None
+    experiment_design: dict | None = None
 
 
 class PerformanceReport(DraftResult):
@@ -166,6 +167,7 @@ class PerformanceReport(DraftResult):
     observations: list[str]
     proposal: str | None
     experiment: ExperimentSpec | None = None
+    experiment_design: dict | None = None
     attribution: str = "aggregate_observation_only_not_causal"
     spend_mutation_allowed: Literal[False] = False
     baseline_snapshot_id: UUID | None = None

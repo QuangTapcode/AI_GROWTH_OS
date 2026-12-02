@@ -11,6 +11,7 @@ export interface SiteRecord {
   organization_id: string;
   timezone: string;
   status: 'active' | 'suspended';
+  default_lead_owner?: string | null;
 }
 
 export const FIXTURE_SITES: Record<string, SiteRecord> = {
@@ -20,6 +21,7 @@ export const FIXTURE_SITES: Record<string, SiteRecord> = {
     organization_id: '10000000-0000-4000-8000-000000000000',
     timezone: 'Asia/Ho_Chi_Minh',
     status: 'active',
+    default_lead_owner: '10000000-0000-4000-8000-000000000099',
   },
   'other-site': {
     site_id: 'other-site',
@@ -27,6 +29,7 @@ export const FIXTURE_SITES: Record<string, SiteRecord> = {
     organization_id: '20000000-0000-4000-8000-000000000000',
     timezone: 'Asia/Ho_Chi_Minh',
     status: 'active',
+    default_lead_owner: '20000000-0000-4000-8000-000000000099',
   },
   'suspended-site': {
     site_id: 'suspended-site',
@@ -34,6 +37,7 @@ export const FIXTURE_SITES: Record<string, SiteRecord> = {
     organization_id: '30000000-0000-4000-8000-000000000000',
     timezone: 'Asia/Ho_Chi_Minh',
     status: 'suspended',
+    default_lead_owner: null,
   },
 };
 
@@ -43,6 +47,7 @@ const configuredSites = z.array(z.object({
   organization_id: z.string().uuid().optional(),
   timezone: z.string().min(1),
   status: z.enum(['active', 'suspended']),
+  default_lead_owner: z.string().uuid().optional().nullable(),
 }).strict());
 
 function sites(): Record<string, SiteRecord> {

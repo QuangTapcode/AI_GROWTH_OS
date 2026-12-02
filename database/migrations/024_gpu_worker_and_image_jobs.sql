@@ -109,10 +109,13 @@ CREATE TABLE IF NOT EXISTS image_jobs (
     provider_used VARCHAR(50) DEFAULT 'gpu_worker',
     error_code VARCHAR(100),
     error_message TEXT,
+    guardrail_report JSONB,
     media_asset_id UUID REFERENCES media_assets(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE image_jobs ADD COLUMN IF NOT EXISTS guardrail_report JSONB;
 
 -- Chỉ mục bắt buộc theo yêu cầu: (status, queued_at) và (lease_expires_at)
 CREATE INDEX IF NOT EXISTS idx_image_jobs_status_queued_at ON image_jobs(status, queued_at);

@@ -69,6 +69,7 @@ async def run_performance(ctx):
         observations.append(f"Top article '{top.title}': {top.page_views} views, {top.cta_clicks} CTA clicks. Observation only, not causal.")
     fields = result_fields(ctx, [item for item in (p.metrics, p.baseline_metrics) if item])
     proposal = None
+    experiment_design = None
     if not missing:
         proposal = "Review the cited aggregate window before proposing the next content test."
         if ctx.job.operation == "experiment.hypothesis" and experiment:
@@ -76,6 +77,17 @@ async def run_performance(ctx):
                         f"'{experiment.control_variant}' versus '{experiment.treatment_variant}', "
                         f"using {experiment.primary_metric} as the primary metric, "
                         f"grouped by {experiment.grouping}. Do not declare causal impact from this draft alone.")
+    if ctx.job.operation == "experiment.hypothesis" and experiment:
+        experiment_design = {
+            "hypothesis": experiment.hypothesis,
+            "control_variant": experiment.control_variant,
+            "treatment_variant": experiment.treatment_variant,
+            "primary_metric": experiment.primary_metric,
+            "grouping": experiment.grouping,
+            "period": {"start": experiment.period.start.isoformat(), "end": experiment.period.end.isoformat()},
+            "evaluation_criteria": f"Compare measured {experiment.primary_metric} across {experiment.grouping} groups during the experiment window.",
+            "causal_claim_allowed": False,
+        }
     actions = [{"role": "research", "operation": "research.run", "priority": "high",
                 "metric_name": c["metric_name"], "reason": f"Investigate the measured change of {c['absolute_change']} in {c['metric_name']} before changing content.",
                 "requires_human_approval": True, "input_artifact_refs": fields.get("input_artifact_refs", [])}
@@ -84,7 +96,7 @@ async def run_performance(ctx):
     result = PerformanceReport(**fields, status="insufficient_data" if missing else "draft",
         missing_facts=missing, metrics=values, metric_snapshot_id=data.snapshot_id if data else None,
         window={"start": data.window_start.isoformat(), "end": data.window_end.isoformat()} if data else None,
-        observations=observations, proposal=proposal, experiment=experiment,
+        observations=observations, proposal=proposal, experiment=experiment, experiment_design=experiment_design,
         baseline_snapshot_id=baseline.snapshot_id if baseline else None,
         baseline_window={"start": baseline.window_start.isoformat(), "end": baseline.window_end.isoformat()} if baseline else None,
         kpi_comparisons=comparisons, content_metrics=articles, coverage=data.coverage if data else {},

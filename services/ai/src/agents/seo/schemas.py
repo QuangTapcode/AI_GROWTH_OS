@@ -8,6 +8,8 @@ class SeoPayload(MarketingContext):
     research: ArtifactInput
     finding_index: int = Field(default=0, ge=0, le=2)
     cta: str = Field(min_length=1, max_length=200)
+    metrics: ArtifactInput | None = None
+    source_article: ArtifactInput | None = None
 
 
 class SeoSection(BaseModel):
@@ -35,3 +37,28 @@ class SeoArticle(DraftResult):
     cta: str
     citations: list[EvidenceRef]
     seo_checks: dict[str, bool]
+
+
+class SeoAuditIssue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str
+    severity: str
+    field: str
+    message: str
+
+
+class SeoAuditReport(DraftResult):
+    audit_id: UUID
+    primary_keyword: str
+    checks: dict[str, bool]
+    issues: list[SeoAuditIssue]
+    recommendations: list[str]
+    citations: list[EvidenceRef]
+
+
+class ContentRefreshReport(DraftResult):
+    refresh_id: UUID
+    primary_keyword: str
+    metrics_evaluated: bool
+    recommendations: list[str]
+    citations: list[EvidenceRef]

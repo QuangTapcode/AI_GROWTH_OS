@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 import re
+import time
 from uuid import NAMESPACE_URL, uuid5
 from ...app.providers import ProviderError
 from ...app.runtime import OperationError, OperationOutcome
@@ -13,13 +14,23 @@ from ..copy_quality import canonical_locations, drop_broken_sentences, drop_trun
 from .image_client import ImageGenerationRequest, ImageProviderError
 from .image_guardrail import GuardedImagePipeline
 from .img_prompt_gen import generate_image_prompt
+from .quality_check_service import check_social_pack_quality
 from .rule_guardrails import evaluate_social_pack_guardrails
 from .schemas import (ContentDraft, ContentFacebookDraft, FacebookPost, GeneratedImage, ImageSuggestion, SocialPack, TikTokDraft,
                       TikTokScript)
+from .social_pack_v2 import compute_content_hash
 from .tiktok_repurposer import count_script_words, validate_tiktok_word_count
 from .traceability import cited_facts, sentence_fact_map
 
 PROMPT_VERSION = "content-v4"
+TONE_PRESETS: dict[str, str] = {
+    "friendly": "Friendly, warm, approachable, helpful local host voice",
+    "professional": "Professional, concise, authoritative, evidence-led",
+    "playful": "Playful, lively, conversational and engaging without exaggeration",
+    "informative": "Clear, objective, educational guide tone",
+    "storytelling": "Narrative, evocative, grounded in authentic local details",
+    "direct": "Direct, practical, clear value without filler",
+}
 MAX_PASSAGE_CHARS = 2400
 MAX_HOOK_CHARS = 150
 MIN_SHARED_WITH_TITLE = 2
@@ -261,12 +272,15 @@ async def run_content(ctx):
     focused = entries_about(sources, article["title"], p.business_profile.locations)
     common = [*p.business_profile.locations, p.business_profile.company]
     grounding = [passage, article["title"], *article.get("headings", []), p.cta, profile_grounding(p.business_profile)]
+    started = time.perf_counter()
+    raw_voice = (p.brand_voice or "").strip()
+    brand_voice = TONE_PRESETS.get(raw_voice.lower(), raw_voice) if raw_voice else p.business_profile.voice
     def text_of(d):
         social = [d.facebook.hook, d.facebook.body] if with_facebook else []
         return " ".join([d.caption, d.alt_text, *social])
     draft = await call_grounded_draft(ctx, SYSTEM_PROMPT + ("\n" + FACEBOOK_PROMPT if with_facebook else ""),
         {"title": article["title"], "body": article["body_markdown"], "source_passage": focused[:MAX_PASSAGE_CHARS], "cta": p.cta,
-         "brand_voice": p.business_profile.voice}, ContentFacebookDraft if with_facebook else ContentDraft,
+         "brand_voice": brand_voice}, ContentFacebookDraft if with_facebook else ContentDraft,
         lambda: demo, text_of, grounding + [article["body_markdown"]] if not passage else grounding,
         trim=("source_passage", "body"))
     caption, _ = strip_unsupported(draft.caption, grounding)
@@ -277,16 +291,34 @@ async def run_content(ctx):
                            if with_facebook else (None, 0))
     facts = cited_facts(p.source_article.evidence, p.snapshot)
     sentence_map = sentence_fact_map(facebook, facts) if facebook else []
+    if facebook is not None and sentence_map:
+        bad_unsupported = [
+            row.text for row in sentence_map
+            if row.sentence_type == "factual" and row.entailment_status == "unsupported"
+        ]
+        if bad_unsupported:
+            cleaned_body = facebook.body
+            for sentence_text in bad_unsupported:
+                cleaned_body = cleaned_body.replace(sentence_text, "")
+            cleaned_body = re.sub(r"\n{3,}", "\n\n", cleaned_body).strip()
+            if cleaned_body and cleaned_body != facebook.body:
+                rebuilt_text = "\n\n".join(
+                    part for part in [facebook.hook, cleaned_body, facebook.discussion_question or "", facebook.cta, " ".join(facebook.hashtags)]
+                    if part
+                )
+                facebook = facebook.model_copy(update={"body": cleaned_body, "text": rebuilt_text})
+                sentence_map = sentence_fact_map(facebook, facts)
+    has_unsupported = any(row.sentence_type == "factual" and row.entailment_status != "supported" for row in sentence_map)
     suggestion = None if assets else image_suggestion(article, facts, channels, p.real_product)
     illustration, image_warnings = await generated_image(ctx, p, suggestion, draft.alt_text)
     tiktok, tiktok_warnings = (None, [])
     if "tiktok" in channels or p.draft_tiktok_script:
         tiktok, tiktok_warnings = await tiktok_script(ctx, p, {"title": article["title"], "body": article["body_markdown"],
-            "source_passage": focused[:MAX_PASSAGE_CHARS], "brand_voice": p.business_profile.voice}, grounding, points, check)
+            "source_passage": focused[:MAX_PASSAGE_CHARS], "brand_voice": brand_voice}, grounding, points, check)
     missing = list(article.get("missing_facts", []))
-    # Facebook Page text posts do not require an image. TikTok still requires
-    # an approved media asset, so keep the asset gate for any TikTok target.
-    requires_media = "tiktok" in channels
+    if has_unsupported:
+        missing.append("unsupported_factual_sentence")
+    requires_media = ("tiktok" in channels) or (p.real_product is True) or (suggestion is not None and getattr(suggestion, "status", None) == "needs_assets")
     if not assets and requires_media:
         missing.append("approved_image_asset")
     fields = result_fields(ctx, [p.source_article])
@@ -296,9 +328,28 @@ async def run_content(ctx):
     status = (
         "image_pending" if is_image_pending
         else "needs_assets" if (not assets and requires_media)
-        else "insufficient_data" if article.get("missing_facts")
+        else "insufficient_data" if (article.get("missing_facts") or has_unsupported)
         else "draft"
     )
+    pack_text = facebook.text if facebook else draft.caption
+    qc_pack = {
+        "workspace_id": str(ctx.job.workspace_id),
+        "parent_content_id": str(article["article_id"]),
+        "parent_version": p.source_article.artifact.version,
+        "caption": pack_text,
+        "channels": channels,
+        "cta": p.cta,
+        "sentence_fact_map": [row.model_dump(mode="json") for row in sentence_map],
+        "extracted_facts": [f.model_dump(mode="json") for f in facts],
+        "image_assets": [a.model_dump(mode="json") for a in assets],
+        "citations": [c.model_dump(mode="json") for c in p.source_article.evidence],
+    }
+    qc = check_social_pack_quality(
+        qc_pack,
+        facts=facts,
+        brand_voice=brand_voice,
+    )
+    latency_ms = max(1.0, round((time.perf_counter() - started) * 1000, 2))
     result = SocialPack(**fields, status=status,
         missing_facts=sorted(set(missing)), pack_id=stable_id(ctx, "social"), parent_content_id=article["article_id"],
         parent_version=p.source_article.artifact.version, caption=draft.caption, cta=p.cta,
@@ -307,7 +358,16 @@ async def run_content(ctx):
         key_points=[line.lstrip("•- ").strip() for line in draft.caption.splitlines() if line.strip().startswith(("•", "- "))],
         hashtags=re.findall(r"(?<!\w)#[\w]+", draft.caption),
         video_asset_ref=None, tiktok_privacy_level="SELF_ONLY", extracted_facts=facts, sentence_fact_map=sentence_map,
-        tiktok=tiktok, image_suggestion=suggestion, generated_image=illustration)
+        tiktok=tiktok, image_suggestion=suggestion, generated_image=illustration,
+        quality={
+            "rubric_score": qc.score,
+            "passed": qc.passed,
+            "attribution_rate": qc.attribution_rate,
+            "zero_claim_compliant": qc.zero_claim_compliant,
+            "issues": qc.issues,
+        },
+        content_hash=compute_content_hash(qc_pack),
+        metadata={"telemetry": {"total_latency_ms": latency_ms}})
     return OperationOutcome(result=result.model_dump(mode="json"), evidence=p.source_article.evidence,
                             warnings=["MANUAL_PACK_REQUIRES_APPROVAL_AND_CHANNEL_CAPABILITY",
                                       *([f"TRUNCATED_SENTENCE_REMOVED:{truncated}"] if truncated else []), *tiktok_warnings, *image_warnings])

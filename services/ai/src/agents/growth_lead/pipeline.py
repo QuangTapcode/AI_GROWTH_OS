@@ -384,6 +384,13 @@ async def run_growth_lead(ctx: RunContext) -> OperationOutcome:
     score = math.prod(factors.values()) if all(value is not None for value in factors.values()) else None
     if isinstance(score, float) and score.is_integer():
         score = int(score)
+    focus_topic = selected.topic if selected else (ranking[0]["topic"] if ranking else "Verified local discovery")
+    roadmap = [
+        {"week": 1, "phase": "research_and_seo_draft", "focus": focus_topic, "deliverables": ["seo_article_draft"]},
+        {"week": 2, "phase": "social_repurpose_and_media", "focus": focus_topic, "deliverables": ["social_pack_draft"]},
+        {"week": 3, "phase": "community_engagement_and_lead_capture", "focus": focus_topic, "deliverables": ["community.response"]},
+        {"week": 4, "phase": "measurement_and_iteration", "focus": focus_topic, "deliverables": ["analytics.report", "learning.analyze"]},
+    ]
     plan = CampaignPlan(plan_id=uuid5(NAMESPACE_URL, f"plan:{ctx.job.job_id}:{ctx.job.input_version}"),
                         workspace_id=ctx.job.workspace_id, input_version=ctx.job.input_version,
                         profile_version=p.business_profile.version, context_snapshot_id=ctx.job.context_snapshot_id,
@@ -396,6 +403,9 @@ async def run_growth_lead(ctx: RunContext) -> OperationOutcome:
                         kpi_progress=kpi_progress, priority=priority,
                         strategy_alignment=topic_alignment(' '.join([selected.topic, *selected.keywords, selected.user_need or '']), p.business_profile) if selected else None,
                         community_growth_plan=compute_community_growth_plan(p, selected.topic if selected else None),
+                        plan_horizon_days=30,
+                        plan_version=1,
+                        thirty_day_roadmap=roadmap,
                         synthetic=ctx.job.synthetic or research.synthetic or ctx.settings.provider_mode == "fake",
                         opportunity_score={"factors": factors, "score": score, "estimated": True,
                             "label": "estimated" if score is not None else "insufficient_data",
