@@ -1,7 +1,9 @@
 import type { Pool } from 'pg';
 import type { TelegramInlineKeyboardMarkup } from './CommunityReplyRunner';
 
-export const DEFAULT_FACEBOOK_GROUP_URL = 'https://www.facebook.com/groups/1134282109069209';
+import { DEFAULT_FACEBOOK_GROUP_URL as BOT_DEFAULT_GROUP_URL, normalizeFacebookGroupUrl } from './FacebookGroupBot';
+
+export const DEFAULT_FACEBOOK_GROUP_URL = BOT_DEFAULT_GROUP_URL;
 export const DEFAULT_COMMUNITY_NAME = 'Cộng đồng Du lịch & Sống tại Việt Nam';
 export const DEFAULT_BOT_USERNAME = 'tripc_community_bot';
 
@@ -540,7 +542,7 @@ export class TelegramBotRunner {
         }
 
         let communityName = DEFAULT_COMMUNITY_NAME;
-        let groupUrl = DEFAULT_FACEBOOK_GROUP_URL;
+        let groupUrl = normalizeFacebookGroupUrl();
         let positioning: string | null = null;
         const hubSettings = (
           await this.pool.query<{

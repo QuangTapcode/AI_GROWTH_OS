@@ -822,4 +822,67 @@ describe('CM-27: PublishingOutboxRunner (PgBoss) & TC-15', () => {
     assert.equal(payload.source_id, 'src-esim');
     assert.ok(payload.description.startsWith('Need internet in Vietnam?'));
   });
+
+  it('13. Job facebook_group thay link group cũ trong CTA bằng utm_url group mới mà không làm hỏng content_hash', async () => {
+    let capturedBody = '';
+    let capturedLinkUrl = '';
+    const mockGroupPublisher = {
+      channel: 'FacebookGroup' as const,
+      async publish(req: CmsPublishRequest): Promise<CmsPublishResult> {
+        capturedBody = req.bodyMarkdown;
+        capturedLinkUrl = req.linkUrl ?? '';
+        return {
+          success: true,
+          externalPostId: '9988776699',
+          publishedUrl: 'https://www.facebook.com/groups/2204215513811022/posts/9988776699',
+          publishedAt: new Date(),
+        };
+      },
+      async reconcile(): Promise<CmsPublishResult> {
+        return { success: false };
+      },
+    };
+    const result = { facebook: { text: 'Mời tham gia: https://www.facebook.com/groups/1134282109069209' } };
+    const evidence = [{ source_id: 'src-group-switch', chunk_id: 'c1' }];
+    const mockPool = {
+      query: async (sql: string) => {
+        if (sql.includes('candidate AS')) return { rows: [{ id: 'evt_sw', payload: { job_id: 'job_sw' }, retry_count: 1 }] };
+        if (sql.includes('FROM publishing_jobs j')) {
+          return {
+            rows: [{
+              id: 'job_sw',
+              workspace_id: 'ws_1',
+              content_id: 'c_sw',
+              approval_id: 'appr_sw',
+              scheduled_for: new Date(Date.now() - 1000).toISOString(),
+              status: 'scheduled',
+              mode: 'live',
+              body_markdown: 'Mời tham gia: https://www.facebook.com/groups/1134282109069209',
+              content_title: 'New Group Post',
+              artifact_id: 'art_sw',
+              artifact_version: 1,
+              artifact_payload: { result },
+              artifact_evidence: evidence,
+              content_hash: computeSha256Hex({ result, evidence }),
+              platform_name: 'facebook_group',
+              channel_identifier: 'https://www.facebook.com/groups/2204215513811022',
+              utm_url: 'https://www.facebook.com/groups/2204215513811022',
+              approval_status: 'approved',
+              external_post_id: null,
+            }],
+          };
+        }
+        return { rows: [] };
+      },
+    };
+
+    const outcome = await new PublishingOutboxRunner(
+      mockPool as any,
+      new Map([['FacebookGroup', mockGroupPublisher]]) as any,
+    ).runOnce();
+
+    assert.equal(outcome, 'published');
+    assert.equal(capturedLinkUrl, 'https://www.facebook.com/groups/2204215513811022');
+    assert.equal(capturedBody, 'Mời tham gia: https://www.facebook.com/groups/2204215513811022');
+  });
 });

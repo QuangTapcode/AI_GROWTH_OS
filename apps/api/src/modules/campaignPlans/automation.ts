@@ -18,6 +18,7 @@ import { propagateUpstreamTaskFailure } from "../tasks/dag";
 import { persistCommunityLead } from "../community/leads";
 import { processReceivedCommunityMessages } from "../community/service";
 import { CommunityHubService } from "../community/hub";
+import { resolveDefaultFacebookGroupUrl } from "../community/groupUrl";
 
 // Stable IDs make a crash between enqueue and acknowledgement safe to replay.
 export function automationTaskId(key: string) {
@@ -242,7 +243,7 @@ async function scheduleFacebookArtifact(
       [
         workspaceId,
         groupInfo?.communityName || "Cộng đồng Du lịch & Sống tại Việt Nam",
-        groupInfo?.groupUrl || "https://www.facebook.com/groups/1134282109069209",
+        groupInfo?.groupUrl || resolveDefaultFacebookGroupUrl(),
       ],
     )).rows[0];
   }
@@ -266,7 +267,7 @@ async function scheduleFacebookArtifact(
     row.title
   );
   const resolvedLink = await articleLink(db, workspaceId, row);
-  const utmUrl = targetPlatform === "facebook_group" ? (resolvedLink ?? groupInfo?.groupUrl ?? "https://www.facebook.com/groups/1134282109069209") : resolvedLink;
+  const utmUrl = targetPlatform === "facebook_group" ? (resolvedLink ?? groupInfo?.groupUrl ?? resolveDefaultFacebookGroupUrl()) : resolvedLink;
   const content = (await db.query<{ id: string }>(
     `INSERT INTO contents (workspace_id,title,body_markdown,type,status,created_by,approved_by,current_version,content_hash,artifact_id)
      VALUES($1,$2,$3,'social_post','approved','ai',$4,$5,$6,$7)

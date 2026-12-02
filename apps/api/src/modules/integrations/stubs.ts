@@ -4,6 +4,7 @@ import type { IntegrationProvider, MissingReason, MetricAvailability } from './t
 import { INTEGRATION_MATRIX, matrixFor } from './matrix';
 import { getConnection } from './repository';
 import { getTikTokConnectionSummary } from './tiktok';
+import { extractFacebookGroupId, resolveDefaultFacebookGroupUrl } from '../community/groupUrl';
 
 export function resolveGroupBotSessionCandidates(): string[] {
   const explicit = process.env.FB_SESSION_FILE?.trim();
@@ -139,7 +140,7 @@ export async function getWorkspaceConnectionStatus(workspaceId: string, provider
         ...base,
         status: groupStatus,
         missing_reason: ready ? null : 'FACEBOOK_GROUP_SESSION_MISSING',
-        property_ref: '1134282109069209',
+        property_ref: extractFacebookGroupId(resolveDefaultFacebookGroupUrl()) ?? '2204215513811022',
         scopes: ready ? ['group_admin_session'] : [],
         capabilities: base.capabilities.map((capability) => ({ capability: capability.capability, status: groupStatus })),
       };

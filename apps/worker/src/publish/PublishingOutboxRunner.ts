@@ -8,6 +8,7 @@ import { SocialTokenManager } from './SocialTokenManager';
 import { recheckBeforeOutbox } from './gateway_recheck';
 import { enqueueReel } from './ReelOutboxRunner';
 import { resolveTikTokMediaPath } from './TikTokPublisher';
+import { normalizeFacebookGroupUrl } from './FacebookGroupBot';
 import {
   ensureAutoTikTokVideo,
   extractSourceIdFromEvidence,
@@ -387,7 +388,7 @@ export class PublishingOutboxRunner {
     const payloadFacebook = (
       payloadResult.facebook && typeof payloadResult.facebook === 'object' ? payloadResult.facebook : {}
     ) as Record<string, unknown>;
-    const resolvedBodyMarkdown =
+    const rawBodyMarkdown =
       asString(job.custom_caption) ??
       asString(job.body_markdown) ??
       (channel === 'Facebook' || channel === 'FacebookGroup' ? asString(payloadFacebook.text) : undefined) ??
@@ -395,6 +396,14 @@ export class PublishingOutboxRunner {
       asString(payloadResult.body_markdown) ??
       asString(payload.document_markdown) ??
       '';
+    const targetGroupUrl =
+      channel === 'FacebookGroup' && job.utm_url && /facebook\.com\/groups\//i.test(job.utm_url)
+        ? normalizeFacebookGroupUrl(job.utm_url)
+        : '';
+    const resolvedBodyMarkdown =
+      targetGroupUrl && !job.custom_caption && targetGroupUrl !== 'https://www.facebook.com/groups/1134282109069209'
+        ? rawBodyMarkdown.replaceAll('https://www.facebook.com/groups/1134282109069209', targetGroupUrl)
+        : rawBodyMarkdown;
     let resolvedMediaUrl = asString(
       mediaAssetRow?.url ?? job.media_url ?? payload.media_url ?? payload.mediaUrl ?? payloadResult.media_url ?? image?.url
     );
@@ -678,7 +687,7 @@ export class PublishingOutboxRunner {
             job.workspace_id,
             job.content_id,
             job.content_title ?? 'Bài viết Cộng đồng',
-            job.utm_url ?? 'https://www.facebook.com/groups/1134282109069209',
+            job.utm_url ?? normalizeFacebookGroupUrl(),
             extra?.publishedUrl ?? (externalPostId?.startsWith('http') ? externalPostId : null),
             extra?.bodyText ?? job.body_markdown ?? '',
             extra?.imageUrl ?? null,
@@ -718,7 +727,7 @@ export class PublishingOutboxRunner {
               job.content_title,
               bodyText,
               promptText,
-              job.utm_url ?? 'https://www.facebook.com/groups/1134282109069209',
+              job.utm_url ?? normalizeFacebookGroupUrl(),
               imgUrl,
               JSON.stringify([
                 {
@@ -802,7 +811,7 @@ export class PublishingOutboxRunner {
             jobMeta.workspace_id,
             jobMeta.content_id ?? null,
             jobMeta.content_title ?? 'Bài viết Cộng đồng',
-            jobMeta.utm_url ?? 'https://www.facebook.com/groups/1134282109069209',
+            jobMeta.utm_url ?? normalizeFacebookGroupUrl(),
             jobMeta.body_text ?? '',
             jobMeta.image_url ?? null,
             detail,

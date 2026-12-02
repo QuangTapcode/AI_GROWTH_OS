@@ -3,7 +3,7 @@ export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0
 // Public routes live beside /v1 on the API origin.
 export const PUBLIC_BASE = `${API_BASE.replace(/\/v1$/, "")}/public/v1/sites/${SITE_ID}`;
 export const COMMUNITY_GROUP_URL =
-  process.env.NEXT_PUBLIC_COMMUNITY_GROUP_URL || "https://www.facebook.com/groups/1134282109069209";
+  process.env.NEXT_PUBLIC_COMMUNITY_GROUP_URL || "https://www.facebook.com/groups/2204215513811022";
 export const COMMUNITY_GROUP_NAME =
   process.env.NEXT_PUBLIC_COMMUNITY_GROUP_NAME || "Cộng đồng Du lịch & Sống tại Việt Nam";
 

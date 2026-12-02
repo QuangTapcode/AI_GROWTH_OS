@@ -1,17 +1,19 @@
 import type { CmsPublisher, CmsPublishRequest, CmsPublishResult, PublishChannel } from './CmsPublisher';
 import { generateManualPack, type ManualPack } from './ManualPackGenerator';
-import { FacebookGroupBot } from './FacebookGroupBot';
-
-const DEFAULT_GROUP_URL = 'https://www.facebook.com/groups/1134282109069209';
+import {
+  DEFAULT_FACEBOOK_GROUP_URL,
+  FacebookGroupBot,
+  normalizeFacebookGroupUrl,
+} from './FacebookGroupBot';
 
 function resolveGroupUrl(linkUrl?: string, groupId?: string): string {
   if (linkUrl && /^https:\/\/(www\.|m\.)?facebook\.com\/groups\//i.test(linkUrl)) {
-    return linkUrl;
+    return normalizeFacebookGroupUrl(linkUrl);
   }
   if (groupId) {
     return `https://www.facebook.com/groups/${groupId}`;
   }
-  return process.env.FACEBOOK_GROUP_URL?.trim() || DEFAULT_GROUP_URL;
+  return normalizeFacebookGroupUrl() || DEFAULT_FACEBOOK_GROUP_URL;
 }
 
 function toPlainText(md?: string): string {

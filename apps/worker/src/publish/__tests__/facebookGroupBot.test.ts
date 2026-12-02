@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FacebookGroupBot } from '../FacebookGroupBot';
+import { FacebookGroupBot, normalizeFacebookGroupUrl } from '../FacebookGroupBot';
 import { FacebookGroupPublisher } from '../FacebookGroupPublisher';
 
 describe('FacebookGroupBot & FacebookGroupPublisher', () => {
@@ -290,6 +290,13 @@ describe('FacebookGroupBot & FacebookGroupPublisher', () => {
     expect(FacebookGroupBot.resolveVideoFile('apartment-checklist.mp4', undefined)).toBeNull();
     expect(FacebookGroupBot.resolveVideoFile(undefined, dir)).toBeNull();
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('normalizeFacebookGroupUrl strips ?should_open_composer=true and defaults to group 2204215513811022', () => {
+    expect(
+      normalizeFacebookGroupUrl('https://www.facebook.com/groups/2204215513811022/?should_open_composer=true'),
+    ).toBe('https://www.facebook.com/groups/2204215513811022');
+    expect(normalizeFacebookGroupUrl(undefined)).toBe('https://www.facebook.com/groups/2204215513811022');
   });
 });
 

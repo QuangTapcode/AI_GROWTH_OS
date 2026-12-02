@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { resolveDefaultFacebookGroupUrl } from './groupUrl';
 import type { CampaignPlan } from '../campaignPlans/schemas';
 
 export type DbLike = Pool | PoolClient;
@@ -237,7 +238,7 @@ export async function applyCommunityGrowthPlan(
 
   if (!existing) {
     // Seed default community hub row so Growth Lead can apply immediately even before Hub UI is opened.
-    const defaultGroupUrl = 'https://www.facebook.com/groups/1134282109069209';
+    const defaultGroupUrl = resolveDefaultFacebookGroupUrl();
     const defaultCommunityName = 'Cộng đồng Du lịch & Sống tại Việt Nam';
     await db.query(
       `INSERT INTO community_hub_settings (

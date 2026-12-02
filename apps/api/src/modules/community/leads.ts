@@ -4,9 +4,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   composeTelegramRagReply,
   DEFAULT_COMMUNITY_NAME,
-  DEFAULT_FACEBOOK_GROUP_URL,
   isExplicitCommunityInquiry,
 } from './telegram';
+import { resolveDefaultFacebookGroupUrl, sanitizeFacebookGroupUrl } from './groupUrl';
 
 interface LeadProposal {
   intent?: string;
@@ -125,7 +125,7 @@ async function queueDirectReply(
   }
 
   const communityName = settings?.community_name?.trim() || DEFAULT_COMMUNITY_NAME;
-  const groupUrl = settings?.group_url?.trim() || DEFAULT_FACEBOOK_GROUP_URL;
+  const groupUrl = sanitizeFacebookGroupUrl(settings?.group_url) || resolveDefaultFacebookGroupUrl();
   const dailyCap = Math.max(10, Math.min(15, Number(settings?.daily_invite_limit ?? 12)));
   const canInviteToday = settings?.auto_invite_enabled !== false && !alreadyInvited && todayInviteCount < dailyCap;
 

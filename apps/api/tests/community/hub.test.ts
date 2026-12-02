@@ -13,6 +13,10 @@ import {
   normalizePublishTarget,
   sanitizeFbAdminName,
 } from '../../src/modules/community/hub';
+import {
+  resolveDefaultFacebookGroupUrl,
+  sanitizeFacebookGroupUrl,
+} from '../../src/modules/community/groupUrl';
 
 const WORKSPACE_ID = '10000000-0000-4000-8000-000000000001';
 const ACTOR_ID = '11111111-1111-4000-8000-000000000001';
@@ -70,7 +74,7 @@ describe('CommunityHubService (Group-first publishing & honest state separation)
     const settings = await service.getCommunitySettings(WORKSPACE_ID);
 
     expect(settings.publish_target).toBe('group');
-    expect(settings.group_url).toBe('https://www.facebook.com/groups/1134282109069209');
+    expect(settings.group_url).toBe('https://www.facebook.com/groups/2204215513811022');
     expect(
       calls.some((c) => c.sql.includes('INSERT INTO community_hub_settings') && c.sql.includes("'group'")),
     ).toBe(true);
@@ -1534,6 +1538,13 @@ describe('CommunityHubService (Group-first publishing & honest state separation)
     const result = await service.dispatchPendingCommentReplies(WORKSPACE_ID, { maxBatch: 5 });
     expect(result.replies_sent).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sanitizeFacebookGroupUrl strips ?should_open_composer=true and resolves configured default group URL', () => {
+    expect(
+      sanitizeFacebookGroupUrl('https://www.facebook.com/groups/2204215513811022/?should_open_composer=true'),
+    ).toBe('https://www.facebook.com/groups/2204215513811022');
+    expect(resolveDefaultFacebookGroupUrl()).toBe('https://www.facebook.com/groups/2204215513811022');
   });
 });
 

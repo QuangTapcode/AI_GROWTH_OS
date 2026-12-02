@@ -1,4 +1,10 @@
-export const DEFAULT_FACEBOOK_GROUP_URL = 'https://www.facebook.com/groups/1134282109069209';
+import {
+  DEFAULT_FACEBOOK_GROUP_FALLBACK_URL,
+  resolveDefaultFacebookGroupUrl,
+  sanitizeFacebookGroupUrl,
+} from './groupUrl';
+
+export const DEFAULT_FACEBOOK_GROUP_URL = DEFAULT_FACEBOOK_GROUP_FALLBACK_URL;
 export const DEFAULT_COMMUNITY_NAME = 'Cộng đồng Du lịch & Sống tại Việt Nam';
 export const DEFAULT_BOT_USERNAME = 'tripc_community_bot';
 
@@ -39,9 +45,9 @@ function escapeRegExp(value: string): string {
 }
 
 export function normalizeCommunityGroupUrl(raw?: string | null): string {
-  const trimmed = raw?.trim();
-  if (!trimmed) return DEFAULT_FACEBOOK_GROUP_URL;
-  return /^https?:\/\//i.test(trimmed) ? trimmed : DEFAULT_FACEBOOK_GROUP_URL;
+  const cleaned = sanitizeFacebookGroupUrl(raw);
+  if (!cleaned) return resolveDefaultFacebookGroupUrl();
+  return /^https?:\/\//i.test(cleaned) ? cleaned : resolveDefaultFacebookGroupUrl();
 }
 
 export function parseTelegramCommand(text?: string | null, botUsername?: string | null): TelegramCommand | null {

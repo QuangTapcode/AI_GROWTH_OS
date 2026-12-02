@@ -27,6 +27,7 @@ import {
 } from './targets';
 import { AppError } from '../../lib/errors';
 import { groupBotBridgeUrl, groupBotTmpDir, spawnGroupBot } from './groupBotProcess';
+import { resolveDefaultFacebookGroupUrl, sanitizeFacebookGroupUrl } from './groupUrl';
 import { COMMUNITY_VIDEO_POSTS_SQL, readVideoManifest, reelRequest, signedVideoPath, videoDir } from './videos';
 
 let groupIngestQueue: Promise<void> = Promise.resolve();
@@ -964,7 +965,7 @@ export class CommunityHubService {
       pageId === '1381196421750749'
         ? 'https://www.facebook.com/profile.php?id=61596152213281'
         : `https://www.facebook.com/profile.php?id=${pageId}`;
-    const defaultGroupUrl = 'https://www.facebook.com/groups/1134282109069209';
+    const defaultGroupUrl = resolveDefaultFacebookGroupUrl();
     const defaultCommunityName = 'Cộng đồng Du lịch & Sống tại Việt Nam';
     const defaultPositioning = `Chào mừng bạn đến với ${defaultCommunityName}! 🌿🇻🇳 Không gian dành cho những ai yêu thích khám phá vẻ đẹp mảnh đất hình chữ S và chia sẻ trải nghiệm thực tế về lịch trình du lịch, địa điểm check-in, ẩm thực địa phương, nơi ở, chi phí sinh hoạt, thủ tục và kết nối bạn đồng hành tại Nhóm Facebook Cộng đồng (${defaultGroupUrl}).`;
 
@@ -1407,7 +1408,7 @@ export class CommunityHubService {
   ): Promise<CommunitySettings> {
     const current = await this.getCommunitySettings(workspaceId);
     const nextName = input.community_name?.trim() || current.community_name;
-    const nextGroupUrl = input.group_url?.trim() || current.group_url;
+    const nextGroupUrl = sanitizeFacebookGroupUrl(input.group_url) || current.group_url;
     const nextPublishTarget =
       input.publish_target !== undefined ? normalizePublishTarget(input.publish_target) : current.publish_target;
     const nextPositioning = input.positioning?.trim() || current.positioning;
@@ -1785,7 +1786,7 @@ export class CommunityHubService {
           tracking_start_date: '2026-11-02',
           tracking_days: 30,
           is_active: true,
-          is_legacy_primary: true,
+          is_legacy_primary: isGroupUrlMatch(settings.group_url, PRIMARY_LEGACY_GROUP_URL),
           published_posts_count: 16,
           scheduled_posts_count: 11,
           invites_sent_total: 0,
@@ -1823,7 +1824,7 @@ export class CommunityHubService {
     const currentSettings = await this.ensureSchemaAndContext(workspaceId);
     await this.syncActiveGroupProfile(workspaceId, currentSettings);
 
-    const rawUrl = (input.group_url || '').trim();
+    const rawUrl = sanitizeFacebookGroupUrl(input.group_url);
     const cleanUrl = rawUrl || `https://www.facebook.com/groups/tripc-new-group-week1`;
     const cleanName = (input.community_name || '').trim() || 'Cộng đồng Du lịch & Khám phá Việt Nam (Group Mới - Tuần 1)';
     const initialMembers = Math.max(1, Math.round(Number(input.initial_members ?? 1)));
@@ -5136,7 +5137,10 @@ Quy tắc:
             scheduled_for: new Date(job.scheduled_for),
             status: job.status,
             img_url: job.img_url,
-            body_text: job.body_text,
+            body_text:
+              job.body_text && !isLegacyPrimaryGroup
+                ? job.body_text.replaceAll(PRIMARY_LEGACY_GROUP_URL, settings.group_url)
+                : job.body_text,
           });
         }
       } else if (job.platform_name === 'facebook') {
@@ -7070,10 +7074,14 @@ Quy tắc:
       (existingApprovedContent?.payload?.result?.image_assets?.[0]?.url as string | undefined) ?? chosenAsset.url;
     let resolvedAttribution =
       (existingApprovedContent?.payload?.result?.alt_text as string | undefined) ?? chosenAsset.attribution;
-    const resolvedFacebookText =
+    const rawFacebookText =
       (existingApprovedContent?.payload?.result?.facebook?.text as string | undefined) ||
       (existingApprovedContent?.payload?.result?.caption as string | undefined) ||
       defaultFacebookText;
+    const resolvedFacebookText =
+      !isGroupUrlMatch(settings.group_url, PRIMARY_LEGACY_GROUP_URL)
+        ? rawFacebookText.replaceAll(PRIMARY_LEGACY_GROUP_URL, settings.group_url)
+        : rawFacebookText;
 
     const db = await this.pool.connect();
     let publishedSite: { content_id: string; slug: string | null; published: boolean } | null = existingBlog
@@ -8016,7 +8024,7 @@ Quy tắc:
       ? 'npm.cmd --prefix apps/worker run group-bot:switch'
       : 'npm.cmd --prefix apps/worker run group-bot:login';
 
-    let groupUrl = 'https://www.facebook.com/groups/1134282109069209';
+    let groupUrl = resolveDefaultFacebookGroupUrl();
     if (workspaceId) {
       try {
         const saved = (

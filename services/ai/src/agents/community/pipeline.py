@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import re
 import unicodedata
@@ -21,10 +22,17 @@ GENERAL_PROMPT = (PROMPT_FILE.parent / "community-general-v1.md").read_text(enco
 GENERAL_NOTE_VI = "(Thông tin tham khảo chung, chưa có trong cẩm nang của TripC.)"
 GENERAL_NOTE_EN = "(General information, not yet in TripC's guides.)"
 HANDOFF_REPLY = "The verified information needed for this question is unavailable. A human needs to review it."
+DEFAULT_FACEBOOK_GROUP_URL = (
+    os.getenv("FACEBOOK_GROUP_URL", "https://www.facebook.com/groups/2204215513811022")
+    .split("?")[0]
+    .split("#")[0]
+    .rstrip("/")
+    or "https://www.facebook.com/groups/2204215513811022"
+)
 VIETNAMESE_HELPFUL_FALLBACK = (
     "Chào bạn! Cảm ơn bạn đã liên hệ TripC. Hiện tại cẩm nang của chúng tôi đang liên tục cập nhật thêm "
     "thông tin chi tiết về chủ đề này. Bạn có thể tham gia thảo luận cùng người dân địa phương và cộng đồng "
-    "tại nhóm Facebook của chúng tôi: https://www.facebook.com/groups/1134282109069209 để nhận được gợi ý nhanh nhất nhé!"
+    f"tại nhóm Facebook của chúng tôi: {DEFAULT_FACEBOOK_GROUP_URL} để nhận được gợi ý nhanh nhất nhé!"
 )
 # Words of asking, not subjects: a source need not contain them to answer.
 QUESTION_WORDS = {"please", "help", "find", "good", "best", "recommend", "suggest", "explain", "tell", "know", "need", "want",

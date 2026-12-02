@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { AiAdapter } from '../adapters/AiAdapter';
+import { normalizeFacebookGroupUrl } from '../publish/FacebookGroupBot';
 
 const canonical = (value: unknown): string => JSON.stringify(sort(value));
 function sort(value: unknown): unknown {
@@ -210,7 +211,7 @@ async function tryAutoApplyCommunityPlan(
           target_source, strategy_artifact_id, strategy_plan_id, target_rationale, target_updated_at,
           weekly_targets_json, auto_reply_comments, auto_invite_enabled, daily_invite_limit
         ) VALUES (
-          $1, 'Cộng đồng Du lịch & Sống tại Việt Nam', 'https://www.facebook.com/groups/1134282109069209',
+          $1, 'Cộng đồng Du lịch & Sống tại Việt Nam', $14,
           'group', 'Dịch vụ hỗ trợ du lịch', 'https://www.facebook.com/profile.php?id=61596152213281',
           'Không gian chia sẻ kinh nghiệm Du lịch & Sống tại Việt Nam.',
           $2, $3, $4, $5, $6,
@@ -230,6 +231,7 @@ async function tryAutoApplyCommunityPlan(
           cgp.recommended_auto_reply_comments !== false,
           cgp.recommended_auto_invite_enabled !== false,
           dailyLimit,
+          normalizeFacebookGroupUrl(),
         ],
       );
       return;

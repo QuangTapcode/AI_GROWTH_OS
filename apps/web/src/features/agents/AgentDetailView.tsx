@@ -473,7 +473,7 @@ function AgentPage({ role }: { role: RoleId }) {
       detail: integrationsFailed
         ? `Không kiểm tra được trạng thái Group Bot vì API /integrations tạm lỗi (${integrationsFailed}).`
         : facebookGroup?.status === "connected"
-          ? `Đã sẵn sàng phiên Quản trị viên cho Group Cộng đồng (ID: ${facebookGroup.property_ref ?? "1134282109069209"}). Lịch 09:00 sáng và nút đăng ngay sẽ đăng trực tiếp lên Group.`
+          ? `Đã sẵn sàng phiên Quản trị viên cho Group Cộng đồng (ID: ${facebookGroup.property_ref ?? "2204215513811022"}). Lịch 09:00 sáng và nút đăng ngay sẽ đăng trực tiếp lên Group.`
           : "Chưa đăng nhập phiên Quản trị viên Group Bot (.fb-session.json). Việc đăng Group hoàn toàn ĐỘC LẬP với key Fanpage — hãy bấm \"🌐 Mở Edge Đăng nhập Group Bot (1 lần)\" ở khung trên để lưu phiên.",
       state: !integrationsFailed && facebookGroup?.status === "connected" ? "ready" as CheckState : "warning" as CheckState,
     }] : []),

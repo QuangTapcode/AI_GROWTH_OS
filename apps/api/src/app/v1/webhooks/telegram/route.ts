@@ -8,10 +8,10 @@ import {
   buildTelegramGroupWelcomeReply,
   DEFAULT_BOT_USERNAME,
   DEFAULT_COMMUNITY_NAME,
-  DEFAULT_FACEBOOK_GROUP_URL,
   parseTelegramCommand,
   type TelegramMessageLike,
 } from '@/modules/community/telegram';
+import { resolveDefaultFacebookGroupUrl, sanitizeFacebookGroupUrl } from '@/modules/community/groupUrl';
 
 type TelegramMessage = TelegramMessageLike & {
   business_connection_id?: string;
@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
 
   const readHubSettings = async () => {
     let communityName = DEFAULT_COMMUNITY_NAME;
-    let groupUrl = DEFAULT_FACEBOOK_GROUP_URL;
+    let groupUrl = resolveDefaultFacebookGroupUrl();
     let positioning: string | null = null;
     try {
       const sRow = (await pool.query<{
@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
         [workspaceId],
       )).rows[0];
       if (sRow?.community_name) communityName = sRow.community_name;
-      if (sRow?.group_url) groupUrl = sRow.group_url;
+      if (sRow?.group_url) groupUrl = sanitizeFacebookGroupUrl(sRow.group_url) || groupUrl;
       positioning = sRow?.positioning ?? null;
     } catch {
       // Minimal unit fixtures without community_hub_settings fall back cleanly.

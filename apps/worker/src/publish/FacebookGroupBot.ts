@@ -203,6 +203,16 @@ export interface SendNativeGroupInvitesResult {
   message: string;
 }
 
+export const DEFAULT_FACEBOOK_GROUP_URL = 'https://www.facebook.com/groups/2204215513811022';
+
+/** Strips query parameters (e.g. ?should_open_composer=true), hash fragments, and trailing slashes. */
+export function normalizeFacebookGroupUrl(raw?: string | null): string {
+  const cleaned = raw?.trim().split('?')[0].split('#')[0].replace(/\/+$/, '');
+  if (cleaned && /^https?:\/\//i.test(cleaned)) return cleaned;
+  const fromEnv = process.env.FACEBOOK_GROUP_URL?.trim().split('?')[0].split('#')[0].replace(/\/+$/, '');
+  return fromEnv && /^https?:\/\//i.test(fromEnv) ? fromEnv : DEFAULT_FACEBOOK_GROUP_URL;
+}
+
 export class FacebookGroupBot {
   private readonly stateFile: string;
   private readonly browserChannel: string;
@@ -725,7 +735,7 @@ export class FacebookGroupBot {
    * snapshotting every cookie / "Switch Profile" (`i_user`) transition into a staging state file.
    */
   async loginInteractive(
-    groupUrl = 'https://www.facebook.com/groups/1134282109069209',
+    groupUrlInput?: string,
     options: LoginInteractiveOptions = {},
   ): Promise<{
     success: boolean;
@@ -735,6 +745,7 @@ export class FacebookGroupBot {
     accountIdMask?: string | null;
     adminName?: string | null;
   }> {
+    const groupUrl = normalizeFacebookGroupUrl(groupUrlInput);
     const fresh = options.fresh ?? false;
     const waitForConfirm = options.waitForConfirm ?? false;
     const signalFile = options.signalFile;
@@ -969,7 +980,7 @@ export class FacebookGroupBot {
    * Automatically publish a post to the Facebook Group using the Administrator session.
    */
   async postToGroup(options: GroupPostOptions): Promise<GroupPostResult> {
-    const groupUrl = options.groupUrl || 'https://www.facebook.com/groups/1134282109069209';
+    const groupUrl = normalizeFacebookGroupUrl(options.groupUrl);
     const headless = options.headless !== undefined ? options.headless : true;
 
     // Check if valid session cookies or env cookie exist — fail closed, never silently fallback to Fanpage
@@ -1230,7 +1241,7 @@ export class FacebookGroupBot {
    * Retract (delete) a post from the Facebook Group using the Administrator session.
    */
   async deleteGroupPost(options: DeleteGroupPostOptions): Promise<DeleteGroupPostResult> {
-    const groupUrl = options.groupUrl || 'https://www.facebook.com/groups/1134282109069209';
+    const groupUrl = normalizeFacebookGroupUrl(options.groupUrl);
     const headless = options.headless !== undefined ? options.headless : true;
 
     const hasSession = FacebookGroupBot.hasSavedSession(this.stateFile);
@@ -1948,7 +1959,7 @@ export class FacebookGroupBot {
    * Scans comments and engagement stats (Likes, Comments, Shares) from recent Group posts via Playwright.
    */
   async scanGroupComments(options: ScanGroupCommentsOptions): Promise<ScanGroupCommentsResult> {
-    const groupUrl = options.groupUrl || 'https://www.facebook.com/groups/1134282109069209';
+    const groupUrl = normalizeFacebookGroupUrl(options.groupUrl);
     const maxPosts = Math.min(Math.max(1, options.maxPosts ?? 5), 10);
     const headless = options.headless !== undefined ? options.headless : true;
 
@@ -2385,7 +2396,7 @@ export class FacebookGroupBot {
    * Respects caller's excludeNames & hard caps at 15 per invocation.
    */
   async sendNativeGroupInvites(options: SendNativeGroupInvitesOptions): Promise<SendNativeGroupInvitesResult> {
-    const groupUrl = options.groupUrl || 'https://www.facebook.com/groups/1134282109069209';
+    const groupUrl = normalizeFacebookGroupUrl(options.groupUrl);
     const maxInvites = Math.min(Math.max(1, options.maxInvites ?? 5), 15);
     const excludeSet = new Set((options.excludeNames ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
     const headless = options.headless !== undefined ? options.headless : true;
