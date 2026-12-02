@@ -289,6 +289,40 @@ export async function POST(req: NextRequest, { params }: { params: { workspace_i
     invalidateCommunityHubCache(params.workspace_id);
     const service = new CommunityHubService(pool);
 
+    if (action === 'create_group_profile') {
+      const created = await service.createOrActivateGroupProfile(params.workspace_id, actor.id, {
+        community_name: body.community_name ? String(body.community_name) : 'Cộng đồng Du lịch & Khám phá Việt Nam (Group Mới - Tuần 1)',
+        group_url: body.group_url ? String(body.group_url) : 'https://www.facebook.com/groups/tripc-new-group-week1',
+        positioning: body.positioning ? String(body.positioning) : undefined,
+        initial_members: body.initial_members !== undefined ? Number(body.initial_members) : 1,
+        week1_target: body.week1_target !== undefined ? Number(body.week1_target) : 10,
+        daily_invite_limit: body.daily_invite_limit !== undefined ? Number(body.daily_invite_limit) : 12,
+        publish_target: body.publish_target !== undefined ? normalizePublishTarget(body.publish_target) : 'group',
+        tracking_days: body.tracking_days !== undefined ? Number(body.tracking_days) : 7,
+        reset_tracking: body.reset_tracking === true,
+      });
+      const data = await service.getHubData(params.workspace_id);
+      return NextResponse.json({ status: 'group_profile_created', profile: created.profile, scheduled_count: created.scheduled_count, data }, { status: 201 });
+    }
+
+    if (action === 'switch_group_profile') {
+      const profile = await service.switchGroupProfile(params.workspace_id, actor.id, {
+        profile_id: body.profile_id ? String(body.profile_id) : undefined,
+        group_url: body.group_url ? String(body.group_url) : undefined,
+      });
+      const data = await service.getHubData(params.workspace_id);
+      return NextResponse.json({ status: 'group_profile_switched', profile, data });
+    }
+
+    if (action === 'delete_group_profile') {
+      const deleted = await service.deleteGroupProfile(params.workspace_id, actor.id, {
+        profile_id: body.profile_id ? String(body.profile_id) : undefined,
+        group_url: body.group_url ? String(body.group_url) : undefined,
+      });
+      const data = await service.getHubData(params.workspace_id);
+      return NextResponse.json({ status: 'group_profile_deleted', ...deleted, data });
+    }
+
     if (action === 'update_settings') {
       await service.updateCommunitySettings(params.workspace_id, {
         community_name: body.community_name ? String(body.community_name) : undefined,

@@ -362,6 +362,35 @@ type RagReplyMechanism = {
 
 type HubResponse = {
   synced_at?: string;
+  group_profiles?: {
+    id: string;
+    workspace_id: string;
+    group_url: string;
+    community_name: string;
+    publish_target: PublishTarget;
+    positioning: string;
+    group_member_count: number;
+    baseline_member_count: number;
+    week1_target: number;
+    week2_target: number;
+    week3_target: number;
+    week4_target: number;
+    daily_invite_limit: number;
+    tracking_start_date: string;
+    tracking_days: number;
+    is_active: boolean;
+    is_legacy_primary: boolean;
+    published_posts_count: number;
+    scheduled_posts_count: number;
+    invites_sent_total?: number;
+    invites_sent_7d?: number;
+    total_likes?: number;
+    total_comments?: number;
+    total_shares?: number;
+    total_engagement?: number;
+    created_at: string;
+    updated_at: string;
+  }[];
   group: {
     name: string;
     group_url: string;
@@ -558,6 +587,13 @@ export default function CommunityGrowthHub({
   }, []);
 
   // Settings & Custom Target form state
+  const [creatingNewGroup, setCreatingNewGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupUrl, setNewGroupUrl] = useState("");
+  const [newGroupInitialMembers, setNewGroupInitialMembers] = useState<number>(1);
+  const [newGroupWeek1Target, setNewGroupWeek1Target] = useState<number>(10);
+  const [newGroupTrackingDays, setNewGroupTrackingDays] = useState<number>(7);
+  const [newGroupDailyInviteLimit, setNewGroupDailyInviteLimit] = useState<number>(12);
   const [customCommunityName, setCustomCommunityName] = useState("");
   const [customGroupUrl, setCustomGroupUrl] = useState("");
   const [customPublishTarget, setCustomPublishTarget] = useState<PublishTarget>("group");
@@ -970,6 +1006,153 @@ export default function CommunityGrowthHub({
       showBanner(
         "success",
         `Đã lưu cấu hình Cộng đồng ("${res.data.group.name}") — Đích đăng: ${targetLabel} • Mục tiêu 4 tuần: ${res.data.stats.week1_target} → ${res.data.stats.week2_target} → ${res.data.stats.week3_target ?? customWeek3Target} → ${res.data.stats.week4_target ?? customWeek4Target} • Quota mời: ${res.data.group.daily_invite_limit ?? dailyInviteLimit} lượt/ngày.`
+      );
+      onUpdated?.();
+    } catch (err) {
+      showBanner("error", (err as Error).message);
+    } finally {
+      mutatingSettingsRef.current = false;
+      setBusyAction(null);
+    }
+  }
+
+  async function handleCreateNewGroupProfile(e: React.FormEvent, resetTracking = false) {
+    e.preventDefault();
+    mutatingSettingsRef.current = true;
+    setBusyAction("create_group_profile");
+    setBannerMessage("");
+    setBannerRecovery(null);
+    try {
+      const res = await apiRequest<{
+        status: string;
+        profile: NonNullable<HubResponse["group_profiles"]>[number];
+        scheduled_count: number;
+        data: HubResponse;
+      }>(`/workspaces/${workspaceId}/community/hub`, {
+        method: "POST",
+        body: {
+          action: "create_group_profile",
+          community_name: newGroupName.trim(),
+          group_url: newGroupUrl.trim(),
+          initial_members: Number(newGroupInitialMembers),
+          week1_target: Number(newGroupWeek1Target),
+          daily_invite_limit: Number(newGroupDailyInviteLimit),
+          publish_target: "group",
+          tracking_days: Number(newGroupTrackingDays),
+          reset_tracking: resetTracking,
+        },
+      });
+      setHub(res.data);
+      syncFormFromHub(res.data, false);
+      setCreatingNewGroup(false);
+      setEditingSettings(false);
+      setNewGroupName("");
+      setNewGroupUrl("");
+      setDailyFilter("all");
+      setDailyPage(1);
+      setPubCalPage(1);
+      setPendingCalPage(1);
+      setArchivePage(1);
+      setLastSyncedDisplay(new Date().toLocaleTimeString("vi-VN", { hour12: false }));
+      showBanner(
+        "success",
+        `Đã thêm và chuyển sang Group "${res.data.group.name}" (${res.data.group.group_url}) với chu kỳ theo dõi ${newGroupTrackingDays} ngày! Dữ liệu của các Group khác vẫn được giữ nguyên độc lập.`
+      );
+      onUpdated?.();
+    } catch (err) {
+      showBanner("error", (err as Error).message);
+    } finally {
+      mutatingSettingsRef.current = false;
+      setBusyAction(null);
+    }
+  }
+
+  async function handleDeleteGroupProfile(profile: NonNullable<HubResponse["group_profiles"]>[number]) {
+    if (profile.is_legacy_primary) {
+      showBanner("warning", "Không thể xóa Group gốc chính thức để bảo toàn lịch sử bài đã đăng.");
+      return;
+    }
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `Bạn có chắc chắn muốn xóa Group "${profile.community_name}" (${profile.group_url}) khỏi danh sách quản lý không?`
+      )
+    ) {
+      return;
+    }
+    mutatingSettingsRef.current = true;
+    setBusyAction(`delete_group_${profile.id}`);
+    setBannerMessage("");
+    setBannerRecovery(null);
+    try {
+      const res = await apiRequest<{
+        status: string;
+        deleted_id: string;
+        deleted_name: string;
+        active_profile: NonNullable<HubResponse["group_profiles"]>[number];
+        data: HubResponse;
+      }>(`/workspaces/${workspaceId}/community/hub`, {
+        method: "POST",
+        body: {
+          action: "delete_group_profile",
+          profile_id: profile.id,
+          group_url: profile.group_url,
+        },
+      });
+      setHub(res.data);
+      syncFormFromHub(res.data, false);
+      setCreatingNewGroup(false);
+      setEditingSettings(false);
+      setDailyFilter("all");
+      setDailyPage(1);
+      setPubCalPage(1);
+      setPendingCalPage(1);
+      setArchivePage(1);
+      setLastSyncedDisplay(new Date().toLocaleTimeString("vi-VN", { hour12: false }));
+      showBanner(
+        "success",
+        `Đã xóa Group "${res.deleted_name}". Hiện đang hiển thị dữ liệu của Group "${res.data.group.name}".`
+      );
+      onUpdated?.();
+    } catch (err) {
+      showBanner("error", (err as Error).message);
+    } finally {
+      mutatingSettingsRef.current = false;
+      setBusyAction(null);
+    }
+  }
+
+  async function handleSwitchGroupProfile(target: { profileId?: string; groupUrl?: string }) {
+    mutatingSettingsRef.current = true;
+    setBusyAction(`switch_group_${target.profileId || target.groupUrl || "target"}`);
+    setBannerMessage("");
+    setBannerRecovery(null);
+    try {
+      const res = await apiRequest<{
+        status: string;
+        profile: NonNullable<HubResponse["group_profiles"]>[number];
+        data: HubResponse;
+      }>(`/workspaces/${workspaceId}/community/hub`, {
+        method: "POST",
+        body: {
+          action: "switch_group_profile",
+          ...(target.profileId ? { profile_id: target.profileId } : {}),
+          ...(target.groupUrl ? { group_url: target.groupUrl } : {}),
+        },
+      });
+      setHub(res.data);
+      syncFormFromHub(res.data, false);
+      setCreatingNewGroup(false);
+      setEditingSettings(false);
+      setDailyFilter("all");
+      setDailyPage(1);
+      setPubCalPage(1);
+      setPendingCalPage(1);
+      setArchivePage(1);
+      setLastSyncedDisplay(new Date().toLocaleTimeString("vi-VN", { hour12: false }));
+      showBanner(
+        "success",
+        `Đã chuyển sang Group "${res.data.group.name}" (${res.data.stats.published_group_count ?? 0} bài đã đăng · ${res.data.stats.real_group_members ?? 1} thành viên).`
       );
       onUpdated?.();
     } catch (err) {
@@ -2860,6 +3043,324 @@ export default function CommunityGrowthHub({
           <span className="self-start rounded-md bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
             Tự động 24/7 đã bật
           </span>
+        </div>
+
+        {/* BẢNG QUẢN LÝ & THỐNG KÊ DÙNG CHUNG CHO CÁC GROUP ĐƯỢC TẠO */}
+        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-slate-900">
+                Quản lý Danh sách Group Cộng đồng &amp; Bảng Thống kê Dùng chung ({(hub.group_profiles ?? []).length} Group)
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Mỗi Group có thông số thành viên, mục tiêu, chu kỳ theo dõi, số bài đã đăng và tương tác hoàn toàn độc lập. Bấm chọn Group để xem chi tiết hoặc thêm/xóa Group bất kỳ lúc nào.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCreatingNewGroup((v) => !v)}
+              className="rounded-lg border border-blue-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+            >
+              {creatingNewGroup ? "Đóng biểu mẫu thêm Group" : "+ Thêm Group Cộng đồng mới"}
+            </button>
+          </div>
+
+          {/* BẢNG THỐNG KÊ DÙNG CHUNG CHO TẤT CẢ CÁC GROUP ĐÃ TẠO */}
+          <div className="rounded-lg border border-slate-200 bg-white overflow-x-auto">
+            <table className="w-full min-w-[880px] text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th scope="col" className="px-3.5 py-2.5 font-semibold">Tên Group Cộng đồng &amp; Liên kết</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Chu kỳ theo dõi</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Thành viên (Ban đầu → Hiện tại / Mục tiêu)</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Bài đã đăng / Lịch hẹn</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Lời mời đã gửi</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Tương tác (Thích · BL · CS)</th>
+                  <th scope="col" className="px-3.5 py-2.5 font-semibold text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(hub.group_profiles ?? []).map((gp, idx) => {
+                  const isCurrent = gp.is_active;
+                  const currentMem = isCurrent ? currentMembersCount : gp.group_member_count;
+                  const targetMem = isCurrent ? currentWeekTargetCount : gp.week1_target;
+                  const memDelta = currentMem - gp.baseline_member_count;
+                  const pubCnt = isCurrent ? publishedGroupCount : gp.published_posts_count;
+                  const schedCnt = isCurrent ? scheduledGroupCount : gp.scheduled_posts_count;
+                  const likesCnt = isCurrent ? (hub.stats.total_post_likes ?? 0) : (gp.total_likes ?? 0);
+                  const cmtCnt = isCurrent ? (hub.stats.total_post_comments ?? 0) : (gp.total_comments ?? 0);
+                  const shareCnt = isCurrent ? (hub.stats.total_post_shares ?? 0) : (gp.total_shares ?? 0);
+                  const invTotal = isCurrent ? (hub.stats.invites_sent_total ?? 0) : (gp.invites_sent_total ?? 0);
+
+                  return (
+                    <tr
+                      key={gp.id}
+                      className={isCurrent ? "bg-blue-50/50" : "hover:bg-slate-50/80"}
+                    >
+                      <td className="px-3.5 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-900">
+                            Group #{idx + 1}: {gp.community_name}
+                          </span>
+                          {isCurrent && (
+                            <span className="rounded bg-blue-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              Đang chọn
+                            </span>
+                          )}
+                          {gp.is_legacy_primary && (
+                            <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                              Group gốc
+                            </span>
+                          )}
+                        </div>
+                        <a
+                          href={gp.group_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-0.5 block text-[11px] text-blue-700 hover:underline truncate max-w-xs"
+                        >
+                          {gp.group_url}
+                        </a>
+                      </td>
+                      <td className="px-3 py-3 text-slate-700">
+                        <div className="font-semibold">{gp.tracking_days} ngày</div>
+                        <div className="text-[11px] text-slate-500">Từ {gp.tracking_start_date}</div>
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="font-semibold text-slate-900">
+                          {gp.baseline_member_count} → <span className="text-emerald-700">{currentMem}</span> / {targetMem} TV
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Tăng trưởng: {memDelta >= 0 ? `+${memDelta}` : memDelta} TV · Quota mời: {gp.daily_invite_limit}/ngày
+                        </div>
+                      </td>
+                      <td className="px-3 py-3">
+                        <span className="font-semibold text-emerald-700">{pubCnt} đã đăng</span>
+                        <span className="text-slate-400"> · </span>
+                        <span className="font-medium text-slate-700">{schedCnt} hẹn giờ</span>
+                      </td>
+                      <td className="px-3 py-3 font-medium text-slate-800">
+                        {invTotal} lượt
+                      </td>
+                      <td className="px-3 py-3 text-slate-700">
+                        <span className="font-semibold text-slate-900">{likesCnt + cmtCnt + shareCnt}</span>{" "}
+                        <span className="text-[11px] text-slate-500">
+                          ({likesCnt} thích · {cmtCnt} BL · {shareCnt} CS)
+                        </span>
+                      </td>
+                      <td className="px-3.5 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={!canEdit || !!busyAction || isCurrent}
+                            onClick={() => void handleSwitchGroupProfile({ profileId: gp.id, groupUrl: gp.group_url })}
+                            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                              isCurrent
+                                ? "bg-emerald-100 text-emerald-800 cursor-default"
+                                : "bg-blue-700 text-white hover:bg-blue-800"
+                            }`}
+                          >
+                            {isCurrent ? "Đang xem" : "Chọn xem"}
+                          </button>
+                          {!gp.is_legacy_primary && (
+                            <button
+                              type="button"
+                              disabled={!canEdit || !!busyAction}
+                              onClick={() => void handleDeleteGroupProfile(gp)}
+                              className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                            >
+                              {busyAction === `delete_group_${gp.id}` ? "Đang xóa..." : "Xóa Group"}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {creatingNewGroup && (
+            <form
+              onSubmit={(e) => void handleCreateNewGroupProfile(e, false)}
+              className="rounded-lg border border-blue-200 bg-white p-3.5 space-y-3 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold text-slate-900">
+                  Biểu mẫu Thêm Group Facebook Cộng đồng mới (Cấu hình thông số &amp; chu kỳ theo dõi riêng)
+                </p>
+                <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                  Dữ liệu các Group khác được giữ nguyên độc lập
+                </span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-6">
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700">
+                    Tên Group Cộng đồng
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    placeholder="VD: Cộng đồng Du lịch & Sống tại Đà Nẵng"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700">
+                    Link Facebook Group
+                  </label>
+                  <input
+                    type="url"
+                    required
+                    value={newGroupUrl}
+                    onChange={(e) => setNewGroupUrl(e.target.value)}
+                    placeholder="https://www.facebook.com/groups/..."
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700">
+                    Chu kỳ theo dõi
+                  </label>
+                  <select
+                    value={newGroupTrackingDays}
+                    onChange={(e) => setNewGroupTrackingDays(Number(e.target.value))}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+                  >
+                    <option value={7}>7 ngày (1 tuần)</option>
+                    <option value={14}>14 ngày (2 tuần)</option>
+                    <option value={30}>30 ngày (1 tháng)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700">
+                    Thành viên ban đầu
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newGroupInitialMembers}
+                    onChange={(e) => setNewGroupInitialMembers(Number(e.target.value))}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700">
+                    Mục tiêu thành viên (Cuối chu kỳ)
+                  </label>
+                  <input
+                    type="number"
+                    min={2}
+                    value={newGroupWeek1Target}
+                    onChange={(e) => setNewGroupWeek1Target(Number(e.target.value))}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700">
+                    Giới hạn mời an toàn / ngày
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={15}
+                    value={newGroupDailyInviteLimit}
+                    onChange={(e) => setNewGroupDailyInviteLimit(Number(e.target.value))}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+                  />
+                </div>
+                <div className="sm:col-span-2 flex items-end gap-2">
+                  <button
+                    type="submit"
+                    disabled={!canEdit || !!busyAction}
+                    className="w-full rounded-lg bg-blue-700 px-3 py-1.5 font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                  >
+                    {busyAction === "create_group_profile"
+                      ? "Đang lưu Group..."
+                      : "Lưu & Chuyển sang Group này"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {/* BẢNG CHI TIẾT TIẾN ĐỘ THEO NGÀY CỦA GROUP ĐANG CHỌN */}
+          {(() => {
+            const activeProfile = (hub.group_profiles ?? []).find((p) => p.is_active);
+            if (!activeProfile) return null;
+            const previewDaysCount = Math.min(activeProfile.tracking_days || 7, 14);
+            const trackedDays = hub.calendar.daily.slice(0, previewDaysCount);
+            const pubInTracked = trackedDays.filter((d) => d.status === "published").length;
+            const memberGain = currentMembersCount - activeProfile.baseline_member_count;
+            return (
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">
+                      Tiến độ bài đăng &amp; chỉ số của Group đang chọn: {activeProfile.community_name} (Chu kỳ {activeProfile.tracking_days} ngày)
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Ngày bắt đầu: {activeProfile.tracking_start_date} · Link Group:{" "}
+                      <a
+                        href={activeProfile.group_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-blue-700 hover:underline"
+                      >
+                        {activeProfile.group_url}
+                      </a>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded-md bg-slate-100 px-2.5 py-1 font-semibold text-slate-800">
+                      Ban đầu: {activeProfile.baseline_member_count} TV
+                    </span>
+                    <span className="rounded-md bg-emerald-100 px-2.5 py-1 font-semibold text-emerald-800">
+                      Hiện tại: {currentMembersCount}/{activeProfile.week1_target} TV ({memberGain >= 0 ? `+${memberGain}` : memberGain})
+                    </span>
+                    <span className="rounded-md bg-blue-50 px-2.5 py-1 font-semibold text-blue-800">
+                      Đã đăng: {publishedGroupCount} bài ({pubInTracked}/{previewDaysCount} ngày đầu)
+                    </span>
+                    <span className="rounded-md bg-slate-100 px-2.5 py-1 font-semibold text-slate-800">
+                      Đã mời 7 ngày: {hub.stats.invites_sent_7d ?? 0} lượt
+                    </span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 pt-1">
+                  {trackedDays.map((item, idx) => {
+                    const dp = item.status === "published" ? extractPublishedDateParts(item) : extractItemDateParts(item);
+                    return (
+                      <div
+                        key={`tracker_${activeProfile.id}_${item.source_id}`}
+                        className={`rounded-lg border p-2 text-[11px] ${
+                          item.status === "published"
+                            ? "border-emerald-300 bg-emerald-50/70"
+                            : "border-slate-200 bg-slate-50"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between font-bold text-slate-800">
+                          <span>Ngày {idx + 1}</span>
+                          <span
+                            className={
+                              item.status === "published" ? "text-emerald-700" : "text-amber-700"
+                            }
+                          >
+                            {item.status === "published" ? `Đã đăng (${dp.dateDisplay.slice(0, 5)})` : dp.dateDisplay.slice(0, 5)}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-1 font-medium text-slate-700" title={item.topic_title}>
+                          {item.topic_title}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* KHUNG ĐIỀU KHIỂN TỰ ĐỘNG (HỘP XANH NHẠT CHUẨN TEMPLATE AGENT MAPS) */}
