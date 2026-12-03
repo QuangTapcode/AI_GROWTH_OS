@@ -4,7 +4,30 @@ import path from 'node:path';
 import type { Pool } from 'pg';
 import { PublishingOutboxRunner } from './PublishingOutboxRunner';
 import { TikTokPublisher, defaultTikTokUploadRoot } from './TikTokPublisher';
+import { TikTokStudioBot, type TikTokStudioUploadOptions, type TikTokStudioUploadResult } from './TikTokStudioBot';
 import type { CmsPublishRequest, CmsPublishResult } from './CmsPublisher';
+
+const TIKTOK_BOT_FALLBACK_CODES = new Set([
+  'TIKTOK_ACCOUNT_NOT_CONNECTED',
+  'TIKTOK_UNAUDITED_PRIVATE_ONLY',
+  'TIKTOK_PERMISSION_DENIED',
+]);
+
+function resolvePythonExecutable(): string {
+  const explicit = process.env.PYTHON_BIN?.trim();
+  if (explicit) return explicit;
+  let cur = path.resolve(__dirname);
+  for (let i = 0; i < 6; i++) {
+    const winVenv = path.join(cur, 'services', 'ai', '.venv', 'Scripts', 'python.exe');
+    if (fs.existsSync(winVenv)) return winVenv;
+    const nixVenv = path.join(cur, 'services', 'ai', '.venv', 'bin', 'python');
+    if (fs.existsSync(nixVenv)) return nixVenv;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return 'python';
+}
 
 /**
  * Agent 4 — TikTok: nhận outbox `merchant.tiktok.carousel` (API tạo khi bài lịch TikTok tới giờ),
@@ -30,12 +53,21 @@ const MAX_ATTEMPTS = 3;
 export const renderCarouselWithPython: RenderCarousel = (payload, outputPath) =>
   new Promise((resolve, reject) => {
     const script = path.resolve(__dirname, 'render_tiktok_carousel.py');
-    const python = process.env.PYTHON_BIN?.trim() || 'python';
-    const child = execFile(python, [script], { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) return reject(new Error(`carousel render failed: ${(stderr || err.message).slice(0, 400)}`));
-      if (!fs.existsSync(outputPath)) return reject(new Error(`carousel render produced no file: ${stdout.slice(0, 200)}`));
-      resolve();
-    });
+    const python = resolvePythonExecutable();
+    const child = execFile(
+      python,
+      [script],
+      {
+        timeout: 240_000,
+        maxBuffer: 4 * 1024 * 1024,
+        env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+      },
+      (err, stdout, stderr) => {
+        if (err) return reject(new Error(`carousel render failed: ${(stderr || err.message).slice(0, 400)}`));
+        if (!fs.existsSync(outputPath)) return reject(new Error(`carousel render produced no file: ${stdout.slice(0, 200)}`));
+        resolve();
+      },
+    );
     child.stdin?.end(
       JSON.stringify({
         image_urls: payload.image_urls,
@@ -56,6 +88,7 @@ export class MerchantTikTokCarouselRunner {
     private readonly render: RenderCarousel = renderCarouselWithPython,
     private readonly publish: PublishTikTok = (req) => new TikTokPublisher(process.env.TIKTOK_ACCESS_TOKEN || '', process.env.TIKTOK_OPEN_ID).publish(req),
     private readonly uploadRoot: string = defaultTikTokUploadRoot(),
+    private readonly uploadViaBot?: (opts: TikTokStudioUploadOptions) => Promise<TikTokStudioUploadResult>,
   ) {
     this.authResolver = new PublishingOutboxRunner(pool);
   }
@@ -90,10 +123,32 @@ export class MerchantTikTokCarouselRunner {
         mediaType: 'video',
         ...(auth ? { authOverride: auth } : {}),
       });
-      if (!result.success) throw new Error(`${result.errorCode ?? 'TIKTOK_PUBLISH_FAILED'}: ${result.errorMessage ?? 'publish failed'}`);
+      let finalPublishId = result.externalPostId ?? null;
+      let finalPublishedUrl = result.publishedUrl ?? null;
+
+      if (!result.success || result.isManualFallback) {
+        const canTryBot =
+          (Boolean(result.isManualFallback) || TIKTOK_BOT_FALLBACK_CODES.has(result.errorCode ?? '')) &&
+          (Boolean(this.uploadViaBot) || TikTokStudioBot.hasSavedSession());
+        if (!canTryBot) {
+          throw new Error(`${result.errorCode ?? 'TIKTOK_PUBLISH_FAILED'}: ${result.errorMessage ?? 'publish failed'}`);
+        }
+        const botUploader = this.uploadViaBot ?? ((opts: TikTokStudioUploadOptions) => new TikTokStudioBot().uploadVideo(opts));
+        const botRes = await botUploader({
+          videoPath: outputPath,
+          caption: payload.caption || payload.title,
+          privacyLevel: auth?.privacyLevel,
+        });
+        if (!botRes.success) {
+          throw new Error(`${botRes.errorCode ?? 'TIKTOK_STUDIO_UPLOAD_FAILED'}: ${botRes.message}`);
+        }
+        finalPublishId = botRes.externalPostId ?? `tt_studio_${safeEntry}`;
+        finalPublishedUrl = botRes.publishedUrl ?? null;
+      }
+
       await this.pool.query(
         `UPDATE outbox_events SET status = 'published', published_at = NOW(), payload = payload || $2::jsonb WHERE id = $1`,
-        [event.id, JSON.stringify({ result: { publish_id: result.externalPostId ?? null, video_path: outputPath, published_url: result.publishedUrl ?? null } })],
+        [event.id, JSON.stringify({ result: { publish_id: finalPublishId, video_path: outputPath, published_url: finalPublishedUrl } })],
       );
       return 'published';
     } catch (error) {

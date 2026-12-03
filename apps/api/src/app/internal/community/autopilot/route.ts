@@ -21,6 +21,7 @@ export async function POST(req: NextRequest) {
       auto_invite_enabled: boolean | null;
       last_comment_sync_at: Date | null;
       last_group_comment_sync_at: Date | null;
+      last_tiktok_comment_sync_at: Date | null;
       last_post_stats_sync_at: Date | null;
       last_invite_run_at: Date | null;
       snapshot_id: string | null;
@@ -31,6 +32,7 @@ export async function POST(req: NextRequest) {
               s.auto_invite_enabled,
               s.last_comment_sync_at,
               s.last_group_comment_sync_at,
+              s.last_tiktok_comment_sync_at,
               s.last_post_stats_sync_at,
               s.last_invite_run_at,
               k.snapshot_id
@@ -54,7 +56,13 @@ export async function POST(req: NextRequest) {
       const groupCommentAgeMs = ws.last_group_comment_sync_at
         ? Date.now() - new Date(ws.last_group_comment_sync_at).getTime()
         : Infinity;
-      if (ws.auto_reply_comments !== false && (commentAgeMs >= 60_000 || groupCommentAgeMs >= 3 * 60_000)) {
+      const tiktokCommentAgeMs = ws.last_tiktok_comment_sync_at
+        ? Date.now() - new Date(ws.last_tiktok_comment_sync_at).getTime()
+        : Infinity;
+      if (
+        ws.auto_reply_comments !== false &&
+        (commentAgeMs >= 60_000 || groupCommentAgeMs >= 3 * 60_000 || tiktokCommentAgeMs >= 3 * 60_000)
+      ) {
         const pageScan =
           commentAgeMs >= 60_000
             ? await service.syncPageComments(ws.workspace_id)
@@ -67,8 +75,20 @@ export async function POST(req: NextRequest) {
         if (groupCommentAgeMs >= 3 * 60_000) {
           groupScan = await service.syncGroupComments(ws.workspace_id, 4);
         }
+        let tiktokScan: { ingested: number; scanned_comments: number; skipped?: string; error?: string } = {
+          ingested: 0,
+          scanned_comments: 0,
+          skipped: 'THROTTLED',
+        };
+        if (tiktokCommentAgeMs >= 3 * 60_000) {
+          tiktokScan = await service.syncTikTokComments(ws.workspace_id, { maxComments: 25 });
+        }
         await service.syncMembersFromInteractions(ws.workspace_id);
-        entry.comments = { page_ingested: pageScan.ingested, group_ingested: groupScan.ingested };
+        entry.comments = {
+          page_ingested: pageScan.ingested,
+          group_ingested: groupScan.ingested,
+          tiktok_ingested: tiktokScan.ingested,
+        };
       }
 
       // Questions the bot could not answer: resolve those whose sources were approved, look for sources for new ones.

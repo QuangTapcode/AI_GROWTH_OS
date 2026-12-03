@@ -230,7 +230,7 @@ async function syncInboundMessengerMessages(pool: Pool, workspaceId: string): Pr
   }
 }
 
-const COMMENT_PLATFORMS = new Set(['facebook_comment', 'instagram_comment']);
+const COMMENT_PLATFORMS = new Set(['facebook_comment', 'instagram_comment', 'tiktok_comment']);
 
 export async function processReceivedCommunityMessages(
   pool: Pool,
@@ -300,7 +300,7 @@ export async function processReceivedCommunityMessages(
         if (profile) {
           await alertOwner(
             profile,
-            `${sentiment.label === 'crisis' ? '🚨 CẢNH BÁO PHỐT' : '⚠️ Bình luận tiêu cực'} (${msg.platform === 'instagram_comment' ? 'Instagram' : 'Facebook'})
+            `${sentiment.label === 'crisis' ? '🚨 CẢNH BÁO PHỐT' : '⚠️ Bình luận tiêu cực'} (${msg.platform === 'instagram_comment' ? 'Instagram' : msg.platform === 'tiktok_comment' ? 'TikTok' : 'Facebook'})
 ${msg.author_name ?? 'Khách'}: "${msg.content.slice(0, 400)}"
 ${msg.post_url ? `Bài viết: ${msg.post_url}
 ` : ''}AI KHÔNG tự trả lời bình luận này — anh/chị xử lý trong Hộp thư cộng đồng.`,

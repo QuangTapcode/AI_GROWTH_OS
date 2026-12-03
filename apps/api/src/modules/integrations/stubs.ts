@@ -5,6 +5,7 @@ import { INTEGRATION_MATRIX, matrixFor } from './matrix';
 import { getConnection } from './repository';
 import { getTikTokConnectionSummary } from './tiktok';
 import { extractFacebookGroupId, resolveDefaultFacebookGroupUrl } from '../community/groupUrl';
+import { hasTikTokBotSessionSync, inspectTikTokSessionFileSafe } from './tiktokBotProcess';
 
 export function resolveGroupBotSessionCandidates(): string[] {
   const explicit = process.env.FB_SESSION_FILE?.trim();
@@ -155,7 +156,7 @@ export async function getWorkspaceConnectionStatus(workspaceId: string, provider
           ...base,
           status: 'connected',
           missing_reason: null,
-          property_ref: summary.display_name || summary.open_id,
+          property_ref: summary.display_name || summary.open_id || (summary.browser_account_mask ? `TikTok Studio (${summary.browser_account_mask})` : 'TikTok Studio'),
           scopes: summary.scopes,
           capabilities: base.capabilities.map((capability) => ({ capability: capability.capability, status: 'connected' })),
         };
@@ -171,7 +172,17 @@ export async function getWorkspaceConnectionStatus(workspaceId: string, provider
         };
       }
     } catch {
-      // Ignore DB lookup errors in isolated stub/unit-test environments without Postgres
+      const session = inspectTikTokSessionFileSafe();
+      if (session.hasAuthCookies) {
+        return {
+          ...base,
+          status: 'connected',
+          missing_reason: null,
+          property_ref: `TikTok Studio (${session.accountMask || 'browser'})`,
+          scopes: ['browser.studio.upload', 'browser.studio.comments'],
+          capabilities: base.capabilities.map((capability) => ({ capability: capability.capability, status: 'connected' })),
+        };
+      }
     }
   }
   if (!connection) return base;

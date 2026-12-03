@@ -10,6 +10,7 @@ export const communityPlatformSchema = z.enum([
   'instagram_message',
   'instagram_comment',
   'zalo_message',
+  'tiktok_comment',
 ]);
 
 export const communityStatusSchema = z.enum([

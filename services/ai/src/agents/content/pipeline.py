@@ -235,16 +235,18 @@ async def run_content(ctx):
     if not article.get("article_id") or not article.get("body_markdown") or not p.source_article.evidence:
         raise OperationError("MISSING_PARENT_CONTENT", "Content requires a cited SEO artifact")
     assets = [a for a in p.assets if a.status == "approved" and a.license.strip() and a.attribution.strip()]
+    used_image_urls = {str(u).strip() for u in (getattr(p, "used_image_urls", None) or []) if str(u).strip()}
     if len(assets) > 1:
         title_terms = terms(article["title"])
         body_terms = terms(article["body_markdown"][:600])
         def _asset_rank(item):
             idx, asset = item
+            is_used = 1 if str(asset.url).strip() in used_image_urls else 0
             attr_terms = terms(asset.attribution)
             title_hits = len(title_terms & attr_terms)
             body_hits = len(body_terms & attr_terms)
             tie_breaker = int(uuid5(NAMESPACE_URL, f"{article['title']}:{asset.asset_id}")) % 997
-            return (-title_hits * 10 - body_hits * 2, tie_breaker, idx)
+            return (is_used, -title_hits * 10 - body_hits * 2, tie_breaker, idx)
         assets = [asset for _, asset in sorted(enumerate(assets), key=_asset_rank)]
     # Deterministic demo remains grounded in the supplied article, with the same
     # hook -> useful points -> CTA structure requested from a live model.

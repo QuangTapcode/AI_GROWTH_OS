@@ -103,7 +103,7 @@ export async function runAgent(db: Pool, workspaceId: string, agent: MerchantAge
         await db.query(
           `SELECT COUNT(*) FILTER (WHERE status = 'replied')::int AS replied, COUNT(*) FILTER (WHERE status = 'escalated')::int AS escalated,
                   COUNT(*) FILTER (WHERE status = 'ignored')::int AS spam
-             FROM community_messages WHERE workspace_id = $1::uuid AND platform IN ('facebook_comment', 'instagram_comment') AND updated_at > NOW() - INTERVAL '1 hour'`,
+             FROM community_messages WHERE workspace_id = $1::uuid AND platform IN ('facebook_comment', 'instagram_comment', 'tiktok_comment') AND updated_at > NOW() - INTERVAL '1 hour'`,
           [workspaceId],
         )
       ).rows[0];

@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { FacebookGroupBot } from './FacebookGroupBot';
+import { TikTokStudioBot, truncateTikTokReply } from './TikTokStudioBot';
 
 export type SendReply = (recipient: string, text: string) => Promise<{ message_id?: string }>;
 export type SendPageCommentReply = (commentId: string, text: string) => Promise<{ id?: string; message_id?: string }>;
@@ -10,6 +11,21 @@ export type SendGroupCommentReply = (params: {
   questionSnippet?: string;
   replyText: string;
 }) => Promise<{ success: boolean; message: string; verified?: boolean; alreadyReplied?: boolean }>;
+export type SendTikTokCommentReply = (params: {
+  commentKey?: string;
+  videoUrl?: string;
+  authorName?: string;
+  authorHandle?: string;
+  commentSnippet?: string;
+  replyText: string;
+}) => Promise<{
+  success: boolean;
+  message_id?: string;
+  message: string;
+  verified?: boolean;
+  alreadyReplied?: boolean;
+  errorCode?: string;
+}>;
 
 export interface CommentReplyHandlers {
   sendPageComment?: SendPageCommentReply;
@@ -17,7 +33,66 @@ export interface CommentReplyHandlers {
   sendGroupComment?: SendGroupCommentReply;
   sendInstagramComment?: SendPageCommentReply;
   sendZalo?: SendReply;
+  sendTikTokComment?: SendTikTokCommentReply;
 }
+
+export const sendTikTokCommentReply: SendTikTokCommentReply = async (params) => {
+  const cleanReply = truncateTikTokReply(params.replyText, 150);
+  if (!cleanReply) {
+    return { success: false, errorCode: 'EMPTY_REPLY', message: 'Nội dung trả lời không được để trống.' };
+  }
+
+  const businessToken = process.env.TIKTOK_BUSINESS_ACCESS_TOKEN?.trim();
+  const businessId = process.env.TIKTOK_BUSINESS_ID?.trim();
+  const videoIdMatch = params.videoUrl?.match(/\/video\/(\d+)/);
+  if (businessToken && businessId && params.commentKey && !params.commentKey.startsWith('tt_cmt_') && videoIdMatch?.[1]) {
+    const resp = await fetch('https://business-api.tiktok.com/open_api/v1.3/business/comment/reply/create/', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Access-Token': businessToken,
+      },
+      body: JSON.stringify({
+        business_id: businessId,
+        video_id: videoIdMatch[1],
+        comment_id: params.commentKey,
+        text: cleanReply,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = (await resp.json().catch(() => ({}))) as {
+      code?: number;
+      message?: string;
+      data?: { comment_id?: string };
+    };
+    if (!resp.ok || (body.code !== undefined && body.code !== 0)) {
+      throw new Error(`TIKTOK_BUSINESS_REPLY_FAILED: ${body.message || `HTTP ${resp.status}`}`);
+    }
+    return {
+      success: true,
+      message_id: body.data?.comment_id || params.commentKey,
+      verified: true,
+      message: 'Đã trả lời bình luận TikTok qua Business API.',
+    };
+  }
+
+  const res = await new TikTokStudioBot().replyToComment({
+    commentKey: params.commentKey,
+    videoUrl: params.videoUrl,
+    authorName: params.authorName,
+    authorHandle: params.authorHandle,
+    commentSnippet: params.commentSnippet,
+    replyText: cleanReply,
+  });
+  return {
+    success: res.success,
+    message_id: params.commentKey,
+    message: res.message,
+    verified: res.verified,
+    alreadyReplied: res.alreadyReplied,
+    errorCode: res.errorCode,
+  };
+};
 
 /** Instagram Graph API: trả lời công khai dưới bình luận (`POST /{ig-comment-id}/replies`). */
 export const sendInstagramCommentReply: SendPageCommentReply = async (commentId, text) => {
@@ -174,9 +249,11 @@ type CommunityReplyOutboxPayload = {
   message_thread_id?: number;
   should_community_invite?: boolean;
   comment_id?: string;
-  comment_source?: 'page' | 'group';
+  comment_source?: 'page' | 'group' | 'tiktok';
   post_url?: string;
+  video_url?: string;
   author_name?: string;
+  author_handle?: string;
   question_snippet?: string;
   comment_snippet?: string;
   should_private_invite?: boolean;
@@ -217,7 +294,9 @@ export class CommunityReplyRunner {
       comment_id: explicitCommentId,
       comment_source: commentSource,
       post_url: postUrl,
+      video_url: videoUrl,
       author_name: authorName,
+      author_handle: authorHandle,
       question_snippet: questionSnippet,
       comment_snippet: commentSnippet,
       should_private_invite: shouldPrivateInvite,
@@ -368,6 +447,23 @@ export class CommunityReplyRunner {
         const igRes = await igHandler((explicitCommentId || recipient).replace(/^comment:/, ''), text);
         sent = { message_id: igRes.message_id ?? igRes.id };
         extraMeta.reply_channel = 'instagram_comment';
+      } else if (platform === 'tiktok_comment') {
+        const ttHandler = this.commentHandlers.sendTikTokComment ?? sendTikTokCommentReply;
+        const cleanCommentKey = (explicitCommentId || recipient || '').replace(/^comment:/, '') || undefined;
+        const ttRes = await ttHandler({
+          commentKey: cleanCommentKey,
+          videoUrl: videoUrl || postUrl,
+          authorName,
+          authorHandle,
+          commentSnippet: commentSnippet || questionSnippet,
+          replyText: text,
+        });
+        if (!ttRes.success) {
+          throw new Error(`${ttRes.errorCode ?? 'TIKTOK_COMMENT_REPLY_FAILED'}: ${ttRes.message}`);
+        }
+        sent = { message_id: ttRes.message_id ?? cleanCommentKey };
+        extraMeta.reply_channel = 'tiktok_comment';
+        extraMeta.reply_verified = ttRes.verified ?? false;
       } else if (platform === 'zalo_message') {
         sent = await (this.commentHandlers.sendZalo ?? sendZaloOaMessage)(recipient, text);
         extraMeta.reply_channel = 'zalo_oa';

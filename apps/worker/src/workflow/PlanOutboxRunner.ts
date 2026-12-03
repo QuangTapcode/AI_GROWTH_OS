@@ -340,29 +340,48 @@ export class PlanOutboxRunner {
         if (!parentId) throw new Error('DEPENDENCY_NOT_APPROVED');
         payload.source_article = await load(parentId);
         let rawAssets = taskInput.assets ?? context.assets;
-        if (Array.isArray(rawAssets) && rawAssets.length > 1) {
+        let usedImageUrlsList: string[] = [];
+        if (Array.isArray(rawAssets) && rawAssets.length > 0) {
           const recentImages = (await this.pool.query<{ url: string }>(`
-            SELECT payload->'result'->'image_assets'->0->>'url' AS url
-              FROM content_artifacts
-             WHERE workspace_id = $1 AND role = 'content'
-               AND payload->'result'->'image_assets'->0->>'url' IS NOT NULL
-             ORDER BY created_at DESC LIMIT 12`, [claimed.workspace_id])).rows.map(r => r.url);
+            SELECT url FROM (
+              SELECT COALESCE(
+                       payload->'result'->'image_assets'->0->>'url',
+                       payload->'result'->'generated_image'->>'url'
+                     ) AS url,
+                     created_at
+                FROM content_artifacts
+               WHERE workspace_id = $1 AND role = 'content'
+              UNION ALL
+              SELECT media_url AS url, COALESCE(published_at, created_at) AS created_at
+                FROM publishing_jobs
+               WHERE workspace_id = $1 AND status IN ('published', 'scheduled', 'publishing') AND media_url IS NOT NULL
+              UNION ALL
+              SELECT image_url AS url, COALESCE(published_at, created_at) AS created_at
+                FROM community_group_posts
+               WHERE workspace_id = $1 AND status IN ('published', 'scheduled') AND image_url IS NOT NULL
+            ) used_imgs
+             WHERE url IS NOT NULL
+             ORDER BY created_at DESC LIMIT 500`, [claimed.workspace_id])).rows.map(r => r.url);
           const usedOrder = new Map<string, number>();
           recentImages.forEach((url, idx) => {
             if (url && !usedOrder.has(url)) usedOrder.set(url, idx);
           });
-          const freshAssets = rawAssets.filter((a: any) => !usedOrder.has(a?.url));
-          if (freshAssets.length > 0) {
-            rawAssets = freshAssets;
-          } else {
-            rawAssets = [...rawAssets].sort((a: any, b: any) => {
-              const rankA = usedOrder.has(a?.url) ? (1000 - (usedOrder.get(a?.url) ?? 0)) : 0;
-              const rankB = usedOrder.has(b?.url) ? (1000 - (usedOrder.get(b?.url) ?? 0)) : 0;
-              return rankA - rankB;
-            });
+          usedImageUrlsList = Array.from(usedOrder.keys()).slice(0, 200);
+          if (rawAssets.length > 1) {
+            const freshAssets = rawAssets.filter((a: any) => !usedOrder.has(a?.url));
+            if (freshAssets.length > 0) {
+              rawAssets = freshAssets;
+            } else {
+              rawAssets = [...rawAssets].sort((a: any, b: any) => {
+                const rankA = usedOrder.has(a?.url) ? (1000 - (usedOrder.get(a?.url) ?? 0)) : 0;
+                const rankB = usedOrder.has(b?.url) ? (1000 - (usedOrder.get(b?.url) ?? 0)) : 0;
+                return rankA - rankB;
+              });
+            }
           }
         }
         payload.assets = Array.isArray(rawAssets) ? rawAssets.slice(0, 10) : rawAssets;
+        if (usedImageUrlsList.length > 0) payload.used_image_urls = usedImageUrlsList;
         if (Array.isArray(taskInput.target_channels)) payload.target_channels = taskInput.target_channels;
         const automation = (await this.pool.query(
           'SELECT auto_publish_facebook,auto_approve_outputs FROM agent_automation WHERE workspace_id=$1',

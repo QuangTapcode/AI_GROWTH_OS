@@ -19,6 +19,8 @@ import type {
   ReviewApprovalInput,
   SystemException,
   TikTokAuthUrlResponse,
+  TikTokBotActionResponse,
+  TikTokConnectionSummary,
   TikTokVideo,
   TikTokVideosResponse,
   UpdateBusinessProfileInput,
@@ -243,10 +245,41 @@ export const growthApi = {
       method: "POST",
       body: {},
     }),
+  getTikTokBotStatus: (workspaceId: string, signal?: AbortSignal) =>
+    apiRequest<{ summary: TikTokConnectionSummary; browser_session: { hasAuthCookies: boolean; accountMask?: string; updatedAt?: string } }>(
+      `${ws(workspaceId)}/integrations/tiktok/bot`,
+      { signal }
+    ),
+  runTikTokBotAction: (
+    workspaceId: string,
+    payload: {
+      action: "status" | "login" | "verify" | "clear_session" | "scan_comments" | "reply_comment";
+      fresh?: boolean;
+      maxComments?: number;
+      commentKey?: string;
+      videoUrl?: string;
+      authorName?: string;
+      authorHandle?: string;
+      commentSnippet?: string;
+      replyText?: string;
+    }
+  ) =>
+    apiRequest<TikTokBotActionResponse>(`${ws(workspaceId)}/integrations/tiktok/bot`, {
+      method: "POST",
+      body: payload,
+    }),
   listTikTokVideos: (workspaceId: string, signal?: AbortSignal) =>
     apiRequest<TikTokVideosResponse>(`${ws(workspaceId)}/tiktok/videos`, { signal }),
   uploadTikTokVideo: (workspaceId: string, formData: FormData, onProgress?: (percent: number) => void) =>
     uploadTikTokVideo(workspaceId, formData, onProgress),
+  publishTikTokVideoNow: (workspaceId: string, videoId: string) =>
+    apiRequest<{ video: TikTokVideo; job_id: string }>(
+      `${ws(workspaceId)}/tiktok/videos/${encodeURIComponent(videoId)}/publish`,
+      {
+        method: "POST",
+        body: {},
+      }
+    ),
   requestApproval: (workspaceId: string, artifact: Pick<ContentArtifact, "id" | "version" | "content_hash">) =>
     apiRequest<Approval>(`${ws(workspaceId)}/approvals`, {
       method: "POST",

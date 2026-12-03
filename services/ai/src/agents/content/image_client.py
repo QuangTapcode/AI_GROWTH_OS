@@ -123,7 +123,11 @@ class FakeImageProvider(BaseImageProvider):
             time.sleep(self.latency_s)
 
         elapsed = time.perf_counter() - start_time
-        resolved_seed = request.seed if request.seed is not None else 88392104
+        if request.seed is not None:
+            resolved_seed = request.seed
+        else:
+            seed_input = f"{request.workspace_id}:{request.aspect_ratio}:{request.prompt}:{self.call_count}"
+            resolved_seed = int(hashlib.sha256(seed_input.encode("utf-8")).hexdigest()[:8], 16)
 
         # Generate valid in-memory WebP image bytes using Pillow
         try:
