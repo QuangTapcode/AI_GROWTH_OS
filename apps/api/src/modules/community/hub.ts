@@ -685,6 +685,12 @@ export interface CommunityGroupProfile {
   total_comments?: number;
   total_shares?: number;
   total_engagement?: number;
+  growth_series?: {
+    date: string;
+    members: number;
+    cumulative_posts: number;
+    engagement: number;
+  }[];
   created_at: string;
   updated_at: string;
 }
@@ -1107,20 +1113,31 @@ export class CommunityHubService {
     communityName: string,
     db: Pool | PoolClient = this.pool,
   ): Promise<string | null> {
-    const existing = (
+    const rows = (
       await db.query<{ id: string; channel_identifier: string | null; display_name: string | null }>(
-        "SELECT id, channel_identifier, display_name FROM channels WHERE workspace_id = $1 AND platform_name = 'facebook_group' ORDER BY created_at LIMIT 1",
+        "SELECT id, channel_identifier, display_name FROM channels WHERE workspace_id = $1 AND platform_name = 'facebook_group' ORDER BY created_at ASC LIMIT 20",
         [workspaceId],
       )
-    ).rows[0];
-    if (existing) {
-      if (existing.channel_identifier !== groupUrl || existing.display_name !== communityName) {
+    ).rows;
+    const exact = rows.find(
+      (r) => Boolean(r.channel_identifier?.trim()) && isGroupUrlMatch(r.channel_identifier, groupUrl),
+    );
+    if (exact) {
+      if (exact.channel_identifier !== groupUrl || exact.display_name !== communityName) {
         await db.query(
           'UPDATE channels SET display_name = $2, channel_identifier = $3 WHERE id = $1 AND workspace_id = $4',
-          [existing.id, communityName, groupUrl, workspaceId],
+          [exact.id, communityName, groupUrl, workspaceId],
         );
       }
-      return existing.id;
+      return exact.id;
+    }
+    const emptyChannel = rows.find((r) => !r.channel_identifier?.trim());
+    if (emptyChannel) {
+      await db.query(
+        'UPDATE channels SET display_name = $2, channel_identifier = $3 WHERE id = $1 AND workspace_id = $4',
+        [emptyChannel.id, communityName, groupUrl, workspaceId],
+      );
+      return emptyChannel.id;
     }
     const created = (
       await db.query<{ id: string }>(
@@ -1160,7 +1177,7 @@ export class CommunityHubService {
                WHERE pj2.workspace_id = $1
                  AND pj2.channel_id = $2
                  AND pj2.artifact_id = j.artifact_id
-                 AND pj2.status IN ('scheduled', 'publishing')
+                 AND pj2.status IN ('scheduled', 'publishing', 'published')
             )
          RETURNING j.id`,
         [workspaceId, groupChannelId, groupUrl],
@@ -1198,7 +1215,7 @@ export class CommunityHubService {
              WHERE pj2.workspace_id = $1
                AND pj2.channel_id = $2
                AND pj2.artifact_id = j.artifact_id
-               AND pj2.status IN ('scheduled', 'publishing')
+               AND pj2.status IN ('scheduled', 'publishing', 'published')
           )`,
       [workspaceId, groupChannelId],
     );
@@ -1619,7 +1636,7 @@ export class CommunityHubService {
     const settings = activeSettings ?? (await this.getCommunitySettings(workspaceId));
     await this.ensureGroupProfilesInitialized(workspaceId, settings);
     try {
-      const [profileRows, groupPostRows, jobRows, inviteRows, metricRows] = await Promise.all([
+      const [profileRows, groupPostRows, jobRows, inviteRows, metricRows, memberSnapRows, engSnapRows] = await Promise.all([
         this.pool.query<{
           id: string;
           workspace_id: string;
@@ -1648,14 +1665,14 @@ export class CommunityHubService {
             ORDER BY CASE WHEN group_url = $2 THEN 0 ELSE 1 END, created_at ASC`,
           [workspaceId, PRIMARY_LEGACY_GROUP_URL],
         ),
-        this.pool.query<{ source_id: string | null; post_title: string; group_url: string; status: string }>(
-          `SELECT source_id, post_title, group_url, status
+        this.pool.query<{ source_id: string | null; post_title: string; group_url: string; status: string; published_at?: Date | null }>(
+          `SELECT source_id, post_title, group_url, status, published_at
              FROM community_group_posts
             WHERE workspace_id = $1`,
           [workspaceId],
         ),
-        this.pool.query<{ source_id: string | null; utm_url: string | null; status: string }>(
-          `SELECT a.evidence->0->>'source_id' AS source_id, j.utm_url, j.status
+        this.pool.query<{ source_id: string | null; utm_url: string | null; status: string; published_at?: Date | null }>(
+          `SELECT a.evidence->0->>'source_id' AS source_id, j.utm_url, j.status, j.published_at
              FROM publishing_jobs j
              JOIN channels ch ON ch.id = j.channel_id
              JOIN content_artifacts a ON a.id = j.artifact_id
@@ -1676,7 +1693,34 @@ export class CommunityHubService {
             [workspaceId],
           )
           .catch(() => ({ rows: [] as { channel: string; post_url: string | null; likes_count: number; comments_count: number; shares_count: number }[] })),
+        this.pool
+          .query<{ group_url: string | null; group_member_count: number; captured_at: Date | string }>(
+            `SELECT group_url, group_member_count, captured_at
+               FROM community_member_snapshots
+              WHERE workspace_id = $1
+              ORDER BY captured_at ASC`,
+            [workspaceId],
+          )
+          .catch(() => ({ rows: [] as { group_url: string | null; group_member_count: number; captured_at: Date | string }[] })),
+        this.pool
+          .query<{ group_url: string | null; total_likes: number; total_comments: number; total_shares: number; captured_at: Date | string }>(
+            `SELECT group_url, total_likes, total_comments, total_shares, captured_at
+               FROM community_post_metric_snapshots
+              WHERE workspace_id = $1
+              ORDER BY captured_at ASC`,
+            [workspaceId],
+          )
+          .catch(() => ({ rows: [] as { group_url: string | null; total_likes: number; total_comments: number; total_shares: number; captured_at: Date | string }[] })),
       ]);
+
+      const toVnDateIso = (val?: Date | string | null): string | null => {
+        if (!val) return null;
+        const d = val instanceof Date ? val : new Date(val);
+        if (Number.isNaN(d.getTime())) return null;
+        const vn = new Date(d.getTime() + 7 * 3600_000);
+        return `${vn.getUTCFullYear()}-${String(vn.getUTCMonth() + 1).padStart(2, '0')}-${String(vn.getUTCDate()).padStart(2, '0')}`;
+      };
+      const todayVnIso = toVnDateIso(new Date()) ?? new Date().toISOString().slice(0, 10);
 
       const sevenDaysAgoMs = Date.now() - 7 * 86_400_000;
 
@@ -1685,16 +1729,22 @@ export class CommunityHubService {
         const isActive = isGroupUrlMatch(p.group_url, settings.group_url);
         const pubSources = new Set<string>();
         const schedSources = new Set<string>();
+        const postDatesByKey = new Map<string, string>();
 
         for (const gp of groupPostRows.rows) {
           if (gp.status === 'published' && isGroupUrlMatch(gp.group_url, p.group_url)) {
-            pubSources.add(gp.source_id || gp.post_title.toLowerCase());
+            const key = gp.source_id || gp.post_title.toLowerCase();
+            pubSources.add(key);
+            const dIso = toVnDateIso(gp.published_at);
+            if (dIso && !postDatesByKey.has(key)) postDatesByKey.set(key, dIso);
           }
         }
         for (const jb of jobRows.rows) {
           if (!jb.source_id) continue;
           if (jb.status === 'published' && isGroupUrlMatch(jb.utm_url, p.group_url)) {
             pubSources.add(jb.source_id);
+            const dIso = toVnDateIso(jb.published_at);
+            if (dIso && !postDatesByKey.has(jb.source_id)) postDatesByKey.set(jb.source_id, dIso);
           } else if (
             (jb.status === 'scheduled' || jb.status === 'publishing') &&
             isGroupUrlMatch(jb.utm_url, p.group_url) &&
@@ -1737,6 +1787,61 @@ export class CommunityHubService {
             ? p.tracking_start_date.toISOString().slice(0, 10)
             : String(p.tracking_start_date || '2026-11-30').slice(0, 10);
 
+        const currentMemVal = isActive ? settings.group_member_count : Number(p.group_member_count ?? 1);
+        const baselineMemVal = Number(p.baseline_member_count ?? (isLegacy ? 5 : 1));
+        const totalEngVal = likesTotal + commentsTotal + sharesTotal;
+
+        const memberByDate = new Map<string, number>();
+        memberByDate.set(startDateStr, baselineMemVal);
+        for (const snap of memberSnapRows.rows) {
+          if (isGroupUrlMatch(snap.group_url, p.group_url)) {
+            const dIso = toVnDateIso(snap.captured_at);
+            if (dIso) memberByDate.set(dIso, Number(snap.group_member_count || baselineMemVal));
+          }
+        }
+        memberByDate.set(todayVnIso, currentMemVal);
+
+        const engByDate = new Map<string, number>();
+        engByDate.set(startDateStr, 0);
+        for (const snap of engSnapRows.rows) {
+          if (isGroupUrlMatch(snap.group_url, p.group_url)) {
+            const dIso = toVnDateIso(snap.captured_at);
+            if (dIso) {
+              engByDate.set(
+                dIso,
+                Number(snap.total_likes || 0) + Number(snap.total_comments || 0) + Number(snap.total_shares || 0),
+              );
+            }
+          }
+        }
+        engByDate.set(todayVnIso, totalEngVal);
+
+        const postsAddedOnDate = new Map<string, number>();
+        for (const dIso of postDatesByKey.values()) {
+          postsAddedOnDate.set(dIso, (postsAddedOnDate.get(dIso) ?? 0) + 1);
+        }
+
+        const allDates = Array.from(
+          new Set<string>([startDateStr, todayVnIso, ...memberByDate.keys(), ...engByDate.keys(), ...postsAddedOnDate.keys()]),
+        )
+          .filter((d) => d >= startDateStr && d <= todayVnIso)
+          .sort();
+
+        let lastMem = baselineMemVal;
+        let lastEng = 0;
+        let cumPosts = 0;
+        const growthSeries = allDates.map((date) => {
+          if (memberByDate.has(date)) lastMem = memberByDate.get(date)!;
+          if (engByDate.has(date)) lastEng = engByDate.get(date)!;
+          cumPosts += postsAddedOnDate.get(date) ?? 0;
+          return {
+            date,
+            members: lastMem,
+            cumulative_posts: date === todayVnIso ? Math.max(cumPosts, pubSources.size) : cumPosts,
+            engagement: lastEng,
+          };
+        });
+
         return {
           id: p.id,
           workspace_id: p.workspace_id,
@@ -1744,8 +1849,8 @@ export class CommunityHubService {
           community_name: isActive ? settings.community_name : p.community_name,
           publish_target: normalizePublishTarget(isActive ? settings.publish_target : p.publish_target),
           positioning: isActive ? settings.positioning : p.positioning,
-          group_member_count: isActive ? settings.group_member_count : Number(p.group_member_count ?? 1),
-          baseline_member_count: Number(p.baseline_member_count ?? (isLegacy ? 5 : 1)),
+          group_member_count: currentMemVal,
+          baseline_member_count: baselineMemVal,
           week1_target: isActive ? settings.week1_target : Number(p.week1_target ?? 10),
           week2_target: isActive ? settings.week2_target : Number(p.week2_target ?? 20),
           week3_target: isActive ? settings.week3_target : Number(p.week3_target ?? 35),
@@ -1762,7 +1867,8 @@ export class CommunityHubService {
           total_likes: likesTotal,
           total_comments: commentsTotal,
           total_shares: sharesTotal,
-          total_engagement: likesTotal + commentsTotal + sharesTotal,
+          total_engagement: totalEngVal,
+          growth_series: growthSeries,
           created_at: p.created_at instanceof Date ? p.created_at.toISOString() : String(p.created_at),
           updated_at: p.updated_at instanceof Date ? p.updated_at.toISOString() : String(p.updated_at),
         };
@@ -2237,27 +2343,8 @@ export class CommunityHubService {
    * topic-matched image URL with zero overlap across discussions or articles.
    */
   private async deduplicateExistingDiscussionAndArtifactImages(workspaceId: string): Promise<void> {
-    const discAssets = getDiscussionImageAssets(workspaceId);
-    const discRows = (
-      await this.pool.query<{ id: string; image_url: string | null }>(
-        'SELECT id, image_url FROM community_hub_discussions WHERE workspace_id = $1 ORDER BY created_at ASC',
-        [workspaceId],
-      )
-    ).rows;
-
-    const usedDiscUrls = new Set<string>();
-    for (let i = 0; i < discRows.length; i++) {
-      const d = discRows[i];
-      const dedicatedUrl = discAssets[i % discAssets.length]?.url;
-      if (dedicatedUrl && (!d.image_url || usedDiscUrls.has(d.image_url) || !discAssets.some((a) => a.url === d.image_url))) {
-        await this.pool.query('UPDATE community_hub_discussions SET image_url = $2 WHERE id = $1', [d.id, dedicatedUrl]);
-        usedDiscUrls.add(dedicatedUrl);
-      } else if (d.image_url) {
-        usedDiscUrls.add(d.image_url);
-      }
-    }
-
-    // Also deduplicate content_artifacts (role='content') per source_id so Review Queue & Distribution never show duplicate or mismatched images
+    // Compute canonical artifact image per source_id / title first so auto-generated daily discussions
+    // share the exact same image as their main post (never causing 2 conflicting images for the same topic).
     const topicAssets = getTopicImageAssets(workspaceId);
     const artRows = (
       await this.pool.query<{
@@ -2281,6 +2368,7 @@ export class CommunityHubService {
 
     const usedSourceUrls = new Set<string>();
     const canonicalAssetBySource = new Map<string, PlaybookAsset>();
+    const canonicalAssetByTitle = new Map<string, PlaybookAsset>();
     for (const art of artRows) {
       const groupKey = art.source_id || art.id;
       let matched = canonicalAssetBySource.get(groupKey);
@@ -2289,6 +2377,10 @@ export class CommunityHubService {
         matched = matchAssetForTopic(`${art.title} ${hookText}`, topicAssets, usedSourceUrls, art.source_url ?? undefined);
         canonicalAssetBySource.set(groupKey, matched);
         usedSourceUrls.add(matched.url);
+      }
+      const normArtTitle = (art.title || '').trim().toLowerCase();
+      if (normArtTitle && !canonicalAssetByTitle.has(normArtTitle)) {
+        canonicalAssetByTitle.set(normArtTitle, matched);
       }
 
       const currentUrl = art.payload?.result?.image_assets?.[0]?.url as string | undefined;
@@ -2317,6 +2409,41 @@ export class CommunityHubService {
             WHERE workspace_id = $1 AND target_type = 'artifact' AND target_id = $3`,
           [workspaceId, nextHash, art.id],
         );
+      }
+    }
+
+    const discAssets = getDiscussionImageAssets(workspaceId);
+    const discRows = (
+      await this.pool.query<{ id: string; category?: string | null; title?: string | null; image_url: string | null }>(
+        'SELECT id, category, title, image_url FROM community_hub_discussions WHERE workspace_id = $1 ORDER BY created_at ASC',
+        [workspaceId],
+      )
+    ).rows;
+
+    const usedDiscUrls = new Set<string>();
+    for (let i = 0; i < discRows.length; i++) {
+      const d = discRows[i];
+      const normTitle = (d.title || '')
+        .replace(/^[\p{Emoji}\s]*\[(CẨM NANG CỘNG ĐỒNG|VIETNAM PLAYBOOK)\]\s*/iu, '')
+        .trim()
+        .toLowerCase();
+      const canonicalPostAsset = canonicalAssetByTitle.get(normTitle);
+      if (d.category === 'Thảo luận Bài mới Hàng ngày' && canonicalPostAsset) {
+        if (d.image_url !== canonicalPostAsset.url) {
+          await this.pool.query('UPDATE community_hub_discussions SET image_url = $2 WHERE id = $1', [
+            d.id,
+            canonicalPostAsset.url,
+          ]);
+        }
+        continue;
+      }
+
+      const dedicatedUrl = discAssets[i % discAssets.length]?.url;
+      if (dedicatedUrl && (!d.image_url || usedDiscUrls.has(d.image_url) || !discAssets.some((a) => a.url === d.image_url))) {
+        await this.pool.query('UPDATE community_hub_discussions SET image_url = $2 WHERE id = $1', [d.id, dedicatedUrl]);
+        usedDiscUrls.add(dedicatedUrl);
+      } else if (d.image_url) {
+        usedDiscUrls.add(d.image_url);
       }
     }
   }
@@ -4853,6 +4980,7 @@ Quy tắc:
                 source_url, image_url, replies, participants_count, facebook_post_id, created_at
            FROM community_hub_discussions
           WHERE workspace_id = $1
+            AND COALESCE(category, '') <> 'Thảo luận Bài mới Hàng ngày'
           ORDER BY created_at DESC`,
         [workspaceId],
       )
@@ -5018,8 +5146,8 @@ Quy tắc:
       }
     }
 
-    const normalizeGroupPostKey = (title: string): string =>
-      title
+    const normalizeGroupPostKey = (title?: string | null): string =>
+      (title || '')
         .replace(/^[\p{Emoji}\s]*\[(CẨM NANG CỘNG ĐỒNG|VIETNAM PLAYBOOK)\]\s*/iu, '')
         .trim()
         .toLowerCase();
@@ -5123,6 +5251,7 @@ Quy tắc:
     for (const job of activeChannelJobs) {
       if (!job.source_id) continue;
       if (job.platform_name === 'facebook_group') {
+        if (job.utm_url && !isGroupUrlMatch(job.utm_url, settings.group_url)) continue;
         if (job.status === 'failed') {
           if (!groupPublishedBySource.has(job.source_id) && !groupFailedBySource.has(job.source_id)) {
             groupFailedBySource.set(job.source_id, {
@@ -6232,7 +6361,23 @@ Quy tắc:
       knowledge_gaps: await this.knowledgeGaps(workspaceId),
       weekly_campaigns: weeklyCampaigns,
       matched_members: members,
-      discussions,
+      discussions: discussions.map((d) => {
+        const normTitle = normalizeGroupPostKey(d.title);
+        const matchedPub = normTitle ? groupPublishedByTitle.get(normTitle) : undefined;
+        const matchedCal = normTitle
+          ? dailyCalendar.find(
+              (item) =>
+                item.is_published_group &&
+                (normalizeGroupPostKey(item.topic_title) === normTitle ||
+                  normalizeGroupPostKey(item.published_post_title) === normTitle),
+            )
+          : undefined;
+        return {
+          ...d,
+          already_published_in_active_group: Boolean(matchedPub || matchedCal),
+          published_group_post_url: matchedPub?.post_url ?? matchedCal?.group_post_url ?? null,
+        };
+      }),
       recent_comments: recentComments,
       recent_invite_logs: filteredInviteLogs,
       snapshots: snapshotRows,
@@ -6403,11 +6548,10 @@ Quy tắc:
         [workspaceId],
       )
     ).rows.filter((r) => {
-      if (r.status === 'published') {
-        if (r.platform_name === 'facebook_group') return isGroupUrlMatch(r.utm_url, settings.group_url);
-        if (r.platform_name === 'facebook' && targetMode !== 'fanpage') {
-          return isGroupUrlMatch(settings.group_url, PRIMARY_LEGACY_GROUP_URL);
-        }
+      if (r.platform_name === 'facebook_group') {
+        if (r.utm_url && !isGroupUrlMatch(r.utm_url, settings.group_url)) return false;
+      } else if (r.status === 'published' && r.platform_name === 'facebook' && targetMode !== 'fanpage') {
+        return isGroupUrlMatch(settings.group_url, PRIMARY_LEGACY_GROUP_URL);
       }
       return true;
     });
@@ -6520,7 +6664,7 @@ Quy tắc:
     // Check if there is already a published post for today on the target channel (in VN date)
     const todayStartUtc = new Date(Date.UTC(vnYear, vnMonth, vnDay, 0, 0, 0) - 7 * 3600_000);
     const todayEndUtc = new Date(todayStartUtc.getTime() + 24 * 3600_000);
-    const todayPublishedCount = (
+    const todayJobCount = (
       await this.pool.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
            FROM publishing_jobs j
@@ -6533,6 +6677,22 @@ Quy tắc:
         [workspaceId, todayStartUtc.toISOString(), todayEndUtc.toISOString()],
       )
     ).rows[0]?.cnt ?? 0;
+    const todayGroupPublishedCount =
+      targetMode === 'fanpage'
+        ? 0
+        : (
+            await this.pool
+              .query<{ group_url: string }>(
+                `SELECT group_url
+                   FROM community_group_posts
+                  WHERE workspace_id = $1
+                    AND status = 'published'
+                    AND published_at >= $2 AND published_at < $3`,
+                [workspaceId, todayStartUtc.toISOString(), todayEndUtc.toISOString()],
+              )
+              .catch(() => ({ rows: [] as { group_url: string }[] }))
+          ).rows.filter((r) => isGroupUrlMatch(r.group_url, settings.group_url)).length;
+    const todayPublishedCount = targetMode === 'fanpage' ? todayJobCount : todayGroupPublishedCount || todayJobCount;
 
     let startUtc: Date;
     let snapFutureSlotsToNineAmVn = false;
@@ -6554,17 +6714,21 @@ Quy tắc:
       }
     }
 
-    const scheduledRows = (
+    const rawScheduledRows = (
       await this.pool.query<{
         id: string;
         title: string;
         platform_name: string;
         source_id: string | null;
         content_id: string | null;
+        utm_url?: string | null;
+        channel_identifier?: string | null;
       }>(
         `SELECT j.id, c.title, ch.platform_name,
                 a.evidence->0->>'source_id' AS source_id,
-                j.content_id
+                j.content_id,
+                j.utm_url,
+                ch.channel_identifier
            FROM publishing_jobs j
            JOIN channels ch ON ch.id = j.channel_id
            JOIN contents c ON c.id = j.content_id
@@ -6576,6 +6740,12 @@ Quy tắc:
         [workspaceId],
       )
     ).rows;
+
+    const scheduledRows = rawScheduledRows.filter((row) => {
+      if (row.platform_name !== 'facebook_group') return true;
+      const rowGroupUrl = row.utm_url || row.channel_identifier;
+      return !rowGroupUrl || isGroupUrlMatch(rowGroupUrl, settings.group_url);
+    });
 
     const slotIndexByTopicKey = new Map<string, number>();
     let nextSlotIndex = 0;
@@ -6797,8 +6967,8 @@ Quy tắc:
 
     const cleanTitle = targetSource.title.replace(/\s*\(tripc\.ai\)\s*$/i, '').trim();
 
-    const findExistingJob = async (platformName: 'facebook_group' | 'facebook' | 'tiktok') =>
-      (
+    const findExistingJob = async (platformName: 'facebook_group' | 'facebook' | 'tiktok') => {
+      const rows = (
         await this.pool.query<{
           job_id: string;
           artifact_id: string;
@@ -6808,10 +6978,14 @@ Quy tắc:
           mode: string;
           status: string;
           img_url: string | null;
+          utm_url?: string | null;
+          channel_identifier?: string | null;
         }>(
           `SELECT j.id AS job_id, j.artifact_id, j.approval_id, j.channel_id, j.content_id,
                   j.mode, j.status,
-                  a.payload->'result'->'image_assets'->0->>'url' AS img_url
+                  a.payload->'result'->'image_assets'->0->>'url' AS img_url,
+                  j.utm_url,
+                  ch.channel_identifier
              FROM publishing_jobs j
              JOIN channels ch ON ch.id = j.channel_id
              JOIN content_artifacts a ON a.id = j.artifact_id
@@ -6819,10 +6993,16 @@ Quy tắc:
               AND ch.platform_name = $2
               AND j.status IN ('scheduled', 'failed', 'publishing')
               AND a.evidence->0->>'source_id' = $3
-            ORDER BY j.created_at DESC LIMIT 1`,
+            ORDER BY j.created_at DESC LIMIT 10`,
           [workspaceId, platformName, targetSource.id],
         )
-      ).rows[0];
+      ).rows;
+      if (platformName !== 'facebook_group') return rows[0];
+      return rows.find((r) => {
+        const rowGroup = r.utm_url || r.channel_identifier;
+        return !rowGroup || isGroupUrlMatch(rowGroup, settings.group_url);
+      });
+    };
 
     let wantTikTok = false;
     try {
@@ -7454,40 +7634,8 @@ Quy tắc:
         }
       }
 
-      if (shouldCreateDiscussionNow && !wantGroup) {
-        const discExists = (
-          await db.query('SELECT 1 FROM community_hub_discussions WHERE workspace_id = $1 AND title = $2 LIMIT 1', [
-            workspaceId,
-            cleanTitle,
-          ])
-        ).rows[0];
-        if (!discExists) {
-          const discAssets = getDiscussionImageAssets(workspaceId);
-          const discAsset = matchAssetForTopic(cleanTitle, discAssets);
-          await db.query(
-            `INSERT INTO community_hub_discussions
-               (workspace_id, category, title, author_name, author_role, body, discussion_prompt, source_url, image_url, replies, participants_count)
-             VALUES ($1, 'Thảo luận Bài mới Hàng ngày', $2, $3, 'Quản trị viên Cộng đồng', $4, $5, $6, $7, $8::jsonb, 5)`,
-            [
-              workspaceId,
-              cleanTitle,
-              `Ban Quản Trị (${settings.page_name})`,
-              bulletPoints,
-              discussionQuestion,
-              settings.group_url,
-              discAsset.url,
-              JSON.stringify([
-                {
-                  author: `Ban Quản Trị (${settings.page_name})`,
-                  role: 'Quản trị viên Cộng đồng',
-                  text: `Chủ đề mới trong ngày "${cleanTitle}" đã lên sóng! Mời các thành viên trong ${settings.community_name} cùng bình luận chia sẻ kinh nghiệm thực tế nhé.`,
-                  created_at: new Date().toISOString(),
-                },
-              ]),
-            ],
-          );
-        }
-      }
+      // Không tự động nhân bản bài đăng cẩm nang sang community_hub_discussions để Tab Thảo luận
+      // tách biệt hoàn toàn với Kho bài đăng & tránh đăng trùng bài lên Group.
 
       await db.query('COMMIT');
     } catch (error) {
@@ -7543,41 +7691,6 @@ Quy tắc:
             `UPDATE contents SET status = 'published', published_at = NOW() WHERE id = $1`,
             [socialContentId],
           );
-        }
-        if (options.create_discussion !== false) {
-          const discExists = (
-            await this.pool.query('SELECT 1 FROM community_hub_discussions WHERE workspace_id = $1 AND title = $2 LIMIT 1', [
-              workspaceId,
-              cleanTitle,
-            ])
-          ).rows[0];
-          if (!discExists) {
-            const discAssets = getDiscussionImageAssets(workspaceId);
-            const discAsset = matchAssetForTopic(cleanTitle, discAssets);
-            await this.pool.query(
-              `INSERT INTO community_hub_discussions
-                 (workspace_id, category, title, author_name, author_role, body, discussion_prompt, source_url, image_url, replies, participants_count, facebook_post_id)
-               VALUES ($1, 'Thảo luận Bài mới Hàng ngày', $2, $3, 'Quản trị viên Cộng đồng', $4, $5, $6, $7, $8::jsonb, 5, $9)`,
-              [
-                workspaceId,
-                cleanTitle,
-                `Ban Quản Trị (${settings.page_name})`,
-                bulletPoints,
-                discussionQuestion,
-                externalPostUrl,
-                discAsset.url,
-                JSON.stringify([
-                  {
-                    author: `Ban Quản Trị (${settings.page_name})`,
-                    role: 'Quản trị viên Cộng đồng',
-                    text: `Chủ đề mới trong ngày "${cleanTitle}" đã đăng trực tiếp vào Group "${settings.community_name}"! Mời các thành viên cùng bình luận chia sẻ kinh nghiệm thực tế nhé.`,
-                    created_at: new Date().toISOString(),
-                  },
-                ]),
-                externalPostUrl,
-              ],
-            );
-          }
         }
         return {
           status: 'published' as const,
@@ -8473,6 +8586,7 @@ exit $p.ExitCode
       source_id?: string;
       article_id?: string;
       publishing_job_id?: string;
+      allow_duplicate?: boolean;
     },
   ): Promise<{
     success: boolean;
@@ -8483,6 +8597,86 @@ exit $p.ExitCode
     errorCode?: string;
   }> {
     const settings = await this.ensureSchemaAndContext(workspaceId);
+    const normalizeTitleKey = (t?: string | null) =>
+      (t || '')
+        .replace(/^[\p{Emoji}\s]*\[(CẨM NANG CỘNG ĐỒNG|VIETNAM PLAYBOOK)\]\s*/iu, '')
+        .trim()
+        .toLowerCase();
+
+    if (!options.allow_duplicate) {
+      const targetTitleKey = normalizeTitleKey(options.title);
+      try {
+        const existingGroupPosts = (
+          await this.pool.query<{
+            post_title: string;
+            source_id: string | null;
+            group_url: string;
+            facebook_post_url: string | null;
+            published_at: Date | null;
+          }>(
+            `SELECT post_title, source_id, group_url, facebook_post_url, published_at
+               FROM community_group_posts
+              WHERE workspace_id = $1 AND status = 'published'`,
+            [workspaceId],
+          )
+        ).rows;
+        const dupPost = existingGroupPosts.find(
+          (row) =>
+            isGroupUrlMatch(row.group_url, settings.group_url) &&
+            ((options.source_id && row.source_id === options.source_id) ||
+              (Boolean(targetTitleKey) && normalizeTitleKey(row.post_title) === targetTitleKey)),
+        );
+        if (dupPost) {
+          const when = dupPost.published_at ? formatVnDateTime(new Date(dupPost.published_at), true).short : 'trước đó';
+          return {
+            success: false,
+            errorCode: 'DUPLICATE_GROUP_POST',
+            groupUrl: settings.group_url,
+            postUrl: dupPost.facebook_post_url || settings.group_url,
+            message: `Chủ đề "${options.title}" đã được đăng lên Group "${settings.community_name}" lúc ${when} rồi. Hệ thống đã chặn để không đăng trùng 2 bài cùng nội dung/khác ảnh.`,
+          };
+        }
+
+        const existingJobPosts = (
+          await this.pool.query<{
+            title: string | null;
+            source_id: string | null;
+            utm_url: string | null;
+            external_post_id: string | null;
+            published_at: Date | null;
+          }>(
+            `SELECT c.title, a.evidence->0->>'source_id' AS source_id, j.utm_url, j.external_post_id, j.published_at
+               FROM publishing_jobs j
+               JOIN channels ch ON ch.id = j.channel_id
+               LEFT JOIN contents c ON c.id = j.content_id
+               LEFT JOIN content_artifacts a ON a.id = j.artifact_id
+              WHERE j.workspace_id = $1
+                AND ch.platform_name = 'facebook_group'
+                AND j.status = 'published'`,
+            [workspaceId],
+          )
+        ).rows;
+        const dupJob = existingJobPosts.find(
+          (row) =>
+            isGroupUrlMatch(row.utm_url, settings.group_url) &&
+            ((options.source_id && row.source_id === options.source_id) ||
+              (Boolean(targetTitleKey) && normalizeTitleKey(row.title) === targetTitleKey)),
+        );
+        if (dupJob) {
+          const when = dupJob.published_at ? formatVnDateTime(new Date(dupJob.published_at), true).short : 'trước đó';
+          return {
+            success: false,
+            errorCode: 'DUPLICATE_GROUP_POST',
+            groupUrl: settings.group_url,
+            postUrl: dupJob.external_post_id?.startsWith('http') ? dupJob.external_post_id : settings.group_url,
+            message: `Chủ đề "${options.title}" đã được đăng lên Group "${settings.community_name}" lúc ${when} rồi. Hệ thống đã chặn để không đăng trùng 2 bài cùng nội dung/khác ảnh.`,
+          };
+        }
+      } catch {
+        // Ignore if mock pool omits one of the lookup queries
+      }
+    }
+
     const workerDir = resolveWorkerDir();
     const session = resolveGroupBotSessionFile(workerDir);
     const hasSession = this.hasValidGroupBotSession(session);

@@ -506,6 +506,46 @@ export class PublishingOutboxRunner {
         image?.synthetic)
     );
 
+    const isGenericContentTitle = (t?: string | null): boolean =>
+      !t || ['content', 'seo', 'social_post', 'article', 'post'].includes(t.trim().toLowerCase());
+    let resolvedMetaTitle = job.content_title?.trim() ?? '';
+    if (isGenericContentTitle(resolvedMetaTitle)) {
+      const evSourceId =
+        Array.isArray(job.artifact_evidence) && (job.artifact_evidence as any)[0]?.source_id
+          ? String((job.artifact_evidence as any)[0].source_id)
+          : job.artifact_evidence && typeof job.artifact_evidence === 'object' && (job.artifact_evidence as any).source_id
+            ? String((job.artifact_evidence as any).source_id)
+            : null;
+      if (evSourceId) {
+        try {
+          const srcRes = await this.pool.query<{ title?: string }>(
+            `SELECT title FROM sources WHERE id = $1 LIMIT 1`,
+            [evSourceId]
+          );
+          const cleanSrcTitle = srcRes.rows[0]?.title?.replace(/\s*\(tripc\.ai\)\s*$/i, '').trim();
+          if (cleanSrcTitle && !isGenericContentTitle(cleanSrcTitle)) {
+            resolvedMetaTitle = cleanSrcTitle;
+          }
+        } catch {
+          // Ignore in isolated mock tests
+        }
+      }
+      if (isGenericContentTitle(resolvedMetaTitle)) {
+        const hookCandidate = asString(payloadFacebook.hook) ?? asString(payloadResult.title);
+        if (hookCandidate) {
+          const cleanedHook = hookCandidate
+            .replace(/^[\p{Emoji}\s]*\[(CẨM NANG CỘNG ĐỒNG|VIETNAM PLAYBOOK)\]\s*/iu, '')
+            .trim();
+          if (cleanedHook && !isGenericContentTitle(cleanedHook)) {
+            resolvedMetaTitle = cleanedHook;
+          }
+        }
+      }
+      if (isGenericContentTitle(resolvedMetaTitle)) {
+        resolvedMetaTitle = 'Cẩm nang Du lịch & Sống tại Việt Nam';
+      }
+    }
+
     let result;
     try {
       result = await this.processor.publish({
@@ -516,7 +556,7 @@ export class PublishingOutboxRunner {
         scheduledAt,
         idempotencyKey,
         bodyMarkdown: resolvedBodyMarkdown,
-        metaTitle: job.content_title,
+        metaTitle: resolvedMetaTitle,
         linkUrl: job.utm_url ?? undefined,
         mediaUrl: resolvedMediaUrl,
         mediaPath: resolvedMediaPath,
@@ -670,24 +710,52 @@ export class PublishingOutboxRunner {
           sourceId = artRes.rows[0]?.source_id ?? null;
         }
 
+        const normalizedGroupUrl = normalizeFacebookGroupUrl(job.utm_url);
+        let resolvedPostTitle = job.content_title?.trim() ?? '';
+        const isGenericTitle =
+          !resolvedPostTitle || ['content', 'seo', 'social_post'].includes(resolvedPostTitle.toLowerCase());
+        if (isGenericTitle && sourceId) {
+          try {
+            const srcRes = await this.pool.query<{ title?: string }>(
+              `SELECT title FROM sources WHERE id = $1 LIMIT 1`,
+              [sourceId]
+            );
+            const srcTitle = srcRes.rows[0]?.title?.replace(/\s*\(tripc\.ai\)\s*$/i, '').trim();
+            if (srcTitle) resolvedPostTitle = srcTitle;
+          } catch {
+            // Ignore in isolated mock tests
+          }
+        }
+        if (!resolvedPostTitle || ['content', 'seo', 'social_post'].includes(resolvedPostTitle.toLowerCase())) {
+          const hookRaw = ((job.artifact_payload?.result as Record<string, any> | undefined)?.facebook as Record<string, any> | undefined)?.hook;
+          if (typeof hookRaw === 'string' && hookRaw.trim()) {
+            resolvedPostTitle = hookRaw
+              .replace(/^[\p{Emoji}\s]*\[(CẨM NANG CỘNG ĐỒNG|VIETNAM PLAYBOOK)\]\s*/iu, '')
+              .trim();
+          }
+        }
+        if (!resolvedPostTitle) resolvedPostTitle = 'Bài viết Cộng đồng';
+
         await this.pool.query(
           `INSERT INTO community_group_posts
              (workspace_id, article_id, post_title, group_url, facebook_post_url, body_text, image_url, status, published_at, publishing_job_id, source_id)
            VALUES ($1, $2, $3, $4, $5, $6, $7, 'published', $8, $9, $10)
-           ON CONFLICT (workspace_id, post_title)
+           ON CONFLICT (workspace_id, group_url, post_title)
            DO UPDATE SET
              status = 'published',
              source_id = COALESCE(EXCLUDED.source_id, community_group_posts.source_id),
              facebook_post_url = COALESCE(EXCLUDED.facebook_post_url, community_group_posts.facebook_post_url),
+             image_url = COALESCE(EXCLUDED.image_url, community_group_posts.image_url),
+             body_text = CASE WHEN EXCLUDED.body_text <> '' THEN EXCLUDED.body_text ELSE community_group_posts.body_text END,
              published_at = EXCLUDED.published_at,
-             publishing_job_id = EXCLUDED.publishing_job_id,
+             publishing_job_id = COALESCE(EXCLUDED.publishing_job_id, community_group_posts.publishing_job_id),
              error_message = NULL,
              updated_at = NOW()`,
           [
             job.workspace_id,
             job.content_id,
-            job.content_title ?? 'Bài viết Cộng đồng',
-            job.utm_url ?? normalizeFacebookGroupUrl(),
+            resolvedPostTitle,
+            normalizedGroupUrl,
             extra?.publishedUrl ?? (externalPostId?.startsWith('http') ? externalPostId : null),
             extra?.bodyText ?? job.body_markdown ?? '',
             extra?.imageUrl ?? null,
@@ -701,50 +769,9 @@ export class PublishingOutboxRunner {
       }
     }
 
-    // Tự động mở chủ đề thảo luận Cộng đồng khi bài đã hẹn giờ được xuất bản (bỏ qua TikTok)
-    if (job.workspace_id && job.content_title && job.platform_name?.toLowerCase() !== 'tiktok') {
-      try {
-        const exists = await this.pool.query(
-          `SELECT 1 FROM community_hub_discussions WHERE workspace_id = $1 AND title = $2 LIMIT 1`,
-          [job.workspace_id, job.content_title]
-        );
-        if (!exists.rows?.length) {
-          const resultObj = (job.artifact_payload?.result ?? {}) as Record<string, any>;
-          const fbObj = (resultObj.facebook ?? {}) as Record<string, any>;
-          const imgUrl = resultObj.image_assets?.[0]?.url ?? null;
-          const bodyText = typeof fbObj.body === 'string' ? fbObj.body : (job.body_markdown ?? job.content_title);
-          const promptText =
-            typeof fbObj.discussion_question === 'string'
-              ? fbObj.discussion_question
-              : `Bạn đã có trải nghiệm thực tế nào về "${job.content_title}" chưa? Cùng chia sẻ dưới phần bình luận nhé!`;
-
-          await this.pool.query(
-            `INSERT INTO community_hub_discussions
-               (workspace_id, category, title, author_name, author_role, body, discussion_prompt, source_url, image_url, replies, participants_count, facebook_post_id)
-             VALUES ($1, 'Thảo luận Bài mới Hàng ngày', $2, 'Ban Quản Trị (Dịch vụ hỗ trợ du lịch)', 'Quản trị viên Cộng đồng', $3, $4, $5, $6, $7::jsonb, 5, $8)`,
-            [
-              job.workspace_id,
-              job.content_title,
-              bodyText,
-              promptText,
-              job.utm_url ?? normalizeFacebookGroupUrl(),
-              imgUrl,
-              JSON.stringify([
-                {
-                  author: 'Ban Quản Trị (Dịch vụ hỗ trợ du lịch)',
-                  role: 'Quản trị viên Cộng đồng',
-                  text: `Chủ đề mới theo lịch hẹn "${job.content_title}" đã tự động lên sóng! Mời các thành viên cùng bình luận chia sẻ kinh nghiệm thực tế nhé.`,
-                  created_at: at.toISOString(),
-                },
-              ]),
-              externalPostId,
-            ]
-          );
-        }
-      } catch {
-        // Ignore if table doesn't exist in mock tests
-      }
-    }
+    // Không tự động nhân bản bài đăng cẩm nang sang bảng community_hub_discussions nữa:
+    // Tab "Thảo luận Cộng đồng" chỉ giữ các chủ đề thảo luận/giao lưu riêng biệt để tránh
+    // hiển thị lặp y hệt bài đăng chính và tránh bấm đăng trùng 2 bài lên Facebook Group.
 
     // The topic's explainer video follows as its own Reel (ReelOutboxRunner). The post is already out, so a failure
     // here is logged and never turns the published post into a failure.
@@ -801,17 +828,17 @@ export class PublishingOutboxRunner {
           `INSERT INTO community_group_posts
              (workspace_id, article_id, post_title, group_url, body_text, image_url, status, error_message, publishing_job_id)
            VALUES ($1, $2, $3, $4, $5, $6, 'failed', $7, $8)
-           ON CONFLICT (workspace_id, post_title)
+           ON CONFLICT (workspace_id, group_url, post_title)
            DO UPDATE SET
              status = 'failed',
              error_message = EXCLUDED.error_message,
-             publishing_job_id = EXCLUDED.publishing_job_id,
+             publishing_job_id = COALESCE(EXCLUDED.publishing_job_id, community_group_posts.publishing_job_id),
              updated_at = NOW()`,
           [
             jobMeta.workspace_id,
             jobMeta.content_id ?? null,
             jobMeta.content_title ?? 'Bài viết Cộng đồng',
-            jobMeta.utm_url ?? normalizeFacebookGroupUrl(),
+            normalizeFacebookGroupUrl(jobMeta.utm_url),
             jobMeta.body_text ?? '',
             jobMeta.image_url ?? null,
             detail,

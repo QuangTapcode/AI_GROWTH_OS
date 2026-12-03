@@ -19,6 +19,7 @@ import type {
   ReviewApprovalInput,
   SystemException,
   TikTokAuthUrlResponse,
+  TikTokLibraryFile,
   TikTokVideo,
   TikTokVideosResponse,
   UpdateBusinessProfileInput,
@@ -245,6 +246,22 @@ export const growthApi = {
     }),
   listTikTokVideos: (workspaceId: string, signal?: AbortSignal) =>
     apiRequest<TikTokVideosResponse>(`${ws(workspaceId)}/tiktok/videos`, { signal }),
+  listTikTokLibrary: (workspaceId: string, signal?: AbortSignal) =>
+    apiRequest<{ items: TikTokLibraryFile[] }>(`${ws(workspaceId)}/tiktok/library`, { signal }),
+  deleteTikTokLibraryFile: (workspaceId: string, filename: string) =>
+    apiRequest<{ deleted: true; filename: string }>(
+      `${ws(workspaceId)}/tiktok/library/${encodeURIComponent(filename)}`,
+      { method: "DELETE" }
+    ),
+  publishTikTokVideoNow: (
+    workspaceId: string,
+    videoId: string,
+    body?: { library_filename?: string; privacy_level?: string }
+  ) =>
+    apiRequest<{ video: TikTokVideo; job_id: string; queued_now: true }>(
+      `${ws(workspaceId)}/tiktok/videos/${encodeURIComponent(videoId)}/publish-now`,
+      { method: "POST", body: body ?? {} }
+    ),
   uploadTikTokVideo: (workspaceId: string, formData: FormData, onProgress?: (percent: number) => void) =>
     uploadTikTokVideo(workspaceId, formData, onProgress),
   requestApproval: (workspaceId: string, artifact: Pick<ContentArtifact, "id" | "version" | "content_hash">) =>

@@ -304,6 +304,8 @@ export interface TikTokVideo {
   hashtags: string[];
   source_artifact_id: string | null;
   video_source_type: "file_upload" | "url";
+  file_name?: string | null;
+  has_local_file?: boolean;
   file_size_bytes: number | null;
   media_url: string | null;
   privacy_level: TikTokPrivacyLevel | string;
@@ -323,9 +325,23 @@ export interface TikTokVideo {
   job_error_message?: string | null;
 }
 
+export interface TikTokLibraryFile {
+  filename: string;
+  size_bytes: number;
+  modified_at: string;
+  origin: "auto_render" | "carousel" | "manual_upload";
+  stream_path: string;
+  linked_video_id: string | null;
+  linked_title: string | null;
+  linked_caption: string | null;
+  linked_status: string | null;
+  linked_publish_id: string | null;
+}
+
 export interface TikTokVideosResponse {
   connection: TikTokConnectionSummary;
   items: TikTokVideo[];
+  library?: TikTokLibraryFile[];
 }
 
 export interface TikTokAuthUrlResponse {

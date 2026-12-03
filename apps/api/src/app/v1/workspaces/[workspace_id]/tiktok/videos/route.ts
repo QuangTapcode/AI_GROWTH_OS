@@ -6,6 +6,7 @@ import { requireRole, resolveTenantContext } from "@/lib/tenant";
 import {
   createOptionBTikTokVideo,
   getTikTokConnectionSummary,
+  listTikTokLibraryFiles,
   listTikTokVideos,
   normalizeHashtags,
 } from "@/modules/integrations/tiktok";
@@ -44,12 +45,13 @@ export async function GET(
     const user = authenticateUser(req);
     await resolveTenantContext(user, params.workspace_id);
 
-    const [connection, items] = await Promise.all([
+    const [connection, items, library] = await Promise.all([
       getTikTokConnectionSummary(params.workspace_id),
       listTikTokVideos(params.workspace_id),
+      listTikTokLibraryFiles(params.workspace_id),
     ]);
 
-    return NextResponse.json({ connection, items });
+    return NextResponse.json({ connection, items, library });
   } catch (err) {
     return handleApiError(err);
   }
@@ -96,12 +98,19 @@ export async function POST(
       }
 
       const explicitSource = formData.get("video_source_type");
-      const videoSourceType: "file_upload" | "url" =
-        fileObj && fileObj.size > 0
-          ? "file_upload"
-          : explicitSource === "url" || Boolean(mediaUrl)
-            ? "url"
-            : "file_upload";
+      const libraryFilenameRaw = formData.get("library_filename");
+      const libraryFilename =
+        typeof libraryFilenameRaw === "string" && libraryFilenameRaw.trim()
+          ? libraryFilenameRaw.trim()
+          : null;
+      const videoSourceType: "file_upload" | "url" | "library" =
+        explicitSource === "library" || Boolean(libraryFilename)
+          ? "library"
+          : fileObj && fileObj.size > 0
+            ? "file_upload"
+            : explicitSource === "url" || Boolean(mediaUrl)
+              ? "url"
+              : "file_upload";
 
       const fileBuffer = fileObj && fileObj.size > 0 ? Buffer.from(await fileObj.arrayBuffer()) : undefined;
       const titleRaw = formData.get("title");
@@ -123,6 +132,7 @@ export async function POST(
         videoSourceType,
         fileBuffer,
         fileName: fileObj?.name,
+        libraryFilename,
         mediaUrl,
         privacyLevel: typeof privacyRaw === "string" ? privacyRaw : null,
         isAigc: isAigcRaw !== "false",
@@ -142,6 +152,13 @@ export async function POST(
       throw new AppError(422, "VALIDATION_FAILED", "source_artifact_id không đúng định dạng UUID.");
     }
 
+    const libraryFilename =
+      typeof body.library_filename === "string" && body.library_filename.trim()
+        ? body.library_filename.trim()
+        : null;
+    const jsonSourceType: "url" | "library" =
+      body.video_source_type === "library" || Boolean(libraryFilename) ? "library" : "url";
+
     const result = await createOptionBTikTokVideo({
       workspaceId: params.workspace_id,
       actorUserId: user.id,
@@ -150,7 +167,8 @@ export async function POST(
       caption: typeof body.caption === "string" ? body.caption : null,
       hashtags: parseHashtagsInput(body.hashtags),
       sourceArtifactId,
-      videoSourceType: "url",
+      videoSourceType: jsonSourceType,
+      libraryFilename,
       mediaUrl: typeof body.media_url === "string" ? body.media_url : null,
       privacyLevel: typeof body.privacy_level === "string" ? body.privacy_level : null,
       isAigc: body.is_aigc !== false,

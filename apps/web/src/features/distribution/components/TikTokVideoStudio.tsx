@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
-import { ApiError, growthApi } from "@/lib/api";
+import { API_BASE_URL, ApiError, growthApi } from "@/lib/api";
 import type {
   ContentArtifact,
   TikTokConnectionSummary,
+  TikTokLibraryFile,
   TikTokPrivacyLevel,
   TikTokVideo,
 } from "@/lib/apiTypes";
@@ -15,6 +16,7 @@ type Props = {
   canEdit: boolean;
   connection: TikTokConnectionSummary;
   videos: TikTokVideo[];
+  library?: TikTokLibraryFile[];
   artifacts: ContentArtifact[];
   onToast: (message: string) => void;
   onReload: () => void;
@@ -119,13 +121,22 @@ export default function TikTokVideoStudio({
   canEdit,
   connection,
   videos,
+  library = [],
   artifacts,
   onToast,
   onReload,
   returnTo = "/distribution",
 }: Props) {
   const [sourceArtifactId, setSourceArtifactId] = useState("");
-  const [videoSourceType, setVideoSourceType] = useState<"file_upload" | "url">("file_upload");
+  const [videoSourceType, setVideoSourceType] = useState<"library" | "file_upload" | "url">(
+    library.length > 0 ? "library" : "file_upload"
+  );
+  const [selectedLibraryFile, setSelectedLibraryFile] = useState<string>(library[0]?.filename ?? "");
+  const [previewFile, setPreviewFile] = useState<TikTokLibraryFile | null>(null);
+  const [deletingFile, setDeletingFile] = useState<string | null>(null);
+  const [publishingVideoId, setPublishingVideoId] = useState<string | null>(null);
+  const [videoFilter, setVideoFilter] = useState<"all" | "scheduled" | "published" | "failed" | "ready">("all");
+  const [videoPage, setVideoPage] = useState<number>(1);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [mediaUrl, setMediaUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -144,6 +155,7 @@ export default function TikTokVideoStudio({
   // Validation errors shown only after interaction (blur or submit)
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [fileError, setFileError] = useState<string | null>(null);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
   const [urlError, setUrlError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -216,6 +228,66 @@ export default function TikTokVideoStudio({
     }
   };
 
+  const handleSelectLibraryItem = (item: TikTokLibraryFile) => {
+    setSelectedLibraryFile(item.filename);
+    setLibraryError(null);
+    if (!title.trim() && item.linked_title) {
+      setTitle(item.linked_title.slice(0, 255));
+    }
+    if (!captionEdited && !caption.trim() && (item.linked_caption || item.linked_title)) {
+      setCaption((item.linked_caption || item.linked_title || "").slice(0, 2000));
+      setCaptionError(null);
+    }
+  };
+
+  const handleDeleteLibraryItem = async (item: TikTokLibraryFile) => {
+    const confirmed = window.confirm(
+      `Xóa file video "${item.linked_title || item.filename}" khỏi kho lưu trữ trên máy chủ?`
+    );
+    if (!confirmed) return;
+    setDeletingFile(item.filename);
+    setStatusMessage(null);
+    try {
+      await growthApi.deleteTikTokLibraryFile(workspaceId, item.filename);
+      if (selectedLibraryFile === item.filename) setSelectedLibraryFile("");
+      if (previewFile?.filename === item.filename) setPreviewFile(null);
+      onToast(`Đã xóa video "${item.filename}" khỏi kho lưu trữ.`);
+      onReload();
+    } catch (err) {
+      const msg = err instanceof ApiError ? `${err.message} (${err.code})` : "Không thể xóa video khỏi kho.";
+      setStatusMessage({ tone: "error", text: `Lỗi: ${msg}` });
+    } finally {
+      setDeletingFile(null);
+    }
+  };
+
+  const handlePublishExistingNow = async (video: TikTokVideo) => {
+    if (!connection.connected) {
+      setStatusMessage({
+        tone: "error",
+        text: "Lỗi: Chưa kết nối tài khoản TikTok. Hãy bấm 'Kết nối TikTok' trước khi đăng ngay.",
+      });
+      connectBtnRef.current?.focus();
+      return;
+    }
+    setPublishingVideoId(video.id);
+    setStatusMessage(null);
+    try {
+      await growthApi.publishTikTokVideoNow(workspaceId, video.id, {
+        privacy_level: privacyLevel,
+      });
+      const msg = `Đã đẩy "${video.title}" vào hàng đợi đăng TikTok ngay lập tức (Worker sẽ tải lên trong vài giây).`;
+      setStatusMessage({ tone: "success", text: msg });
+      onToast(msg);
+      onReload();
+    } catch (err) {
+      const msg = err instanceof ApiError ? `${err.message} (${err.code})` : "Không thể đẩy video đăng ngay.";
+      setStatusMessage({ tone: "error", text: `Lỗi: ${msg}` });
+    } finally {
+      setPublishingVideoId(null);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setStatusMessage(null);
@@ -229,6 +301,10 @@ export default function TikTokVideoStudio({
       return;
     }
 
+    const nextLibraryErr =
+      videoSourceType === "library" && !selectedLibraryFile
+        ? "Lỗi: Vui lòng chọn 1 video từ kho lưu trữ bên dưới."
+        : null;
     const nextFileErr = videoSourceType === "file_upload" ? validateFileField(selectedFile) : null;
     const nextUrlErr = videoSourceType === "url" ? validateUrlField(mediaUrl) : null;
     const nextCaptionErr = caption.trim().length === 0 ? "Lỗi: Caption đăng TikTok không được để trống." : null;
@@ -238,11 +314,13 @@ export default function TikTokVideoStudio({
         : null;
 
     setTouched({ file: true, url: true, caption: true, schedule: true });
+    setLibraryError(nextLibraryErr);
     setFileError(nextFileErr);
     setUrlError(nextUrlErr);
     setCaptionError(nextCaptionErr);
     setScheduleError(nextScheduleErr);
 
+    if (nextLibraryErr) return;
     if (nextFileErr) {
       fileInputRef.current?.focus();
       return;
@@ -262,7 +340,9 @@ export default function TikTokVideoStudio({
 
     const formData = new FormData();
     formData.set("video_source_type", videoSourceType);
-    if (videoSourceType === "file_upload" && selectedFile) {
+    if (videoSourceType === "library" && selectedLibraryFile) {
+      formData.set("library_filename", selectedLibraryFile);
+    } else if (videoSourceType === "file_upload" && selectedFile) {
       formData.set("video", selectedFile, selectedFile.name);
     } else {
       formData.set("media_url", mediaUrl.trim());
@@ -374,11 +454,57 @@ export default function TikTokVideoStudio({
         </div>
       </div>
 
-      <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 px-3.5 py-2.5 text-[11px] text-sky-900">
-        <strong>Lưu ý TikTok Sandbox:</strong> Ứng dụng ở chế độ Sandbox mặc định đăng bài với quyền{" "}
-        <code>SELF_ONLY</code> (chỉ mình tài khoản đăng thấy trên hồ sơ TikTok) và chỉ tài khoản đã thêm trong{" "}
-        <strong>Target users</strong> trên TikTok Developer Portal mới ủy quyền OAuth thành công.
+      <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 px-3.5 py-2.5 text-[11px] text-sky-900 space-y-1">
+        <p>
+          <strong>Lưu ý TikTok Sandbox / App chưa duyệt:</strong> Tài khoản đang kết nối là{" "}
+          <strong>{connection.display_name || connection.open_id || "chưa kết nối"}</strong>. Khi App chưa qua{" "}
+          <strong>TikTok App Review</strong>, TikTok chỉ cho đăng ở chế độ <code>SELF_ONLY</code> (xem trong tab{" "}
+          <strong>ổ khóa 🔒 Video riêng tư</strong>) và yêu cầu tài khoản TikTok đích đang bật{" "}
+          <strong>Tài khoản riêng tư (Private account)</strong>.
+        </p>
       </div>
+
+      {previewFile && (
+        <div className="rounded-2xl border border-slate-300 bg-slate-950 p-4 text-white space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold truncate">
+                Xem trước video trong kho: {previewFile.linked_title || previewFile.filename}
+              </p>
+              <p className="text-[11px] text-slate-400">
+                {previewFile.filename} · {(previewFile.size_bytes / (1024 * 1024)).toFixed(2)} MB
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setVideoSourceType("library");
+                  handleSelectLibraryItem(previewFile);
+                  setPreviewFile(null);
+                }}
+                className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+              >
+                Chọn video này để đăng
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewFile(null)}
+                className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 cursor-pointer"
+              >
+                Đóng xem trước
+              </button>
+            </div>
+          </div>
+          <video
+            key={previewFile.stream_path}
+            src={`${API_BASE_URL}${previewFile.stream_path}`}
+            controls
+            playsInline
+            className="mx-auto max-h-[420px] rounded-xl bg-black"
+          />
+        </div>
+      )}
 
       <form
         onSubmit={handleSubmit}
@@ -419,7 +545,25 @@ export default function TikTokVideoStudio({
 
         <fieldset className="rounded-xl border border-slate-200/80 p-3.5 space-y-3">
           <legend className="px-1 text-xs font-bold text-slate-800">Nguồn video TikTok</legend>
-          <div className="flex flex-col sm:flex-row gap-4 text-xs text-slate-800">
+          <div className="flex flex-wrap gap-4 text-xs text-slate-800">
+            <div className="flex items-center gap-2">
+              <input
+                type="radio"
+                id="tiktok-src-library"
+                name="video_source_type"
+                value="library"
+                checked={videoSourceType === "library"}
+                onChange={() => {
+                  setVideoSourceType("library");
+                  setFileError(null);
+                  setUrlError(null);
+                }}
+                className="h-4 w-4 accent-slate-900 cursor-pointer"
+              />
+              <label htmlFor="tiktok-src-library" className="font-semibold cursor-pointer">
+                Chọn từ Kho lưu trữ ({library.length} video có sẵn)
+              </label>
+            </div>
             <div className="flex items-center gap-2">
               <input
                 type="radio"
@@ -429,12 +573,13 @@ export default function TikTokVideoStudio({
                 checked={videoSourceType === "file_upload"}
                 onChange={() => {
                   setVideoSourceType("file_upload");
+                  setLibraryError(null);
                   setUrlError(null);
                 }}
                 className="h-4 w-4 accent-slate-900 cursor-pointer"
               />
               <label htmlFor="tiktok-src-file" className="font-semibold cursor-pointer">
-                Tải file video từ máy (.mp4 / .mov, tối đa 100 MB)
+                Tải file mới từ máy (.mp4 / .mov, tối đa 100 MB)
               </label>
             </div>
             <div className="flex items-center gap-2">
@@ -446,6 +591,7 @@ export default function TikTokVideoStudio({
                 checked={videoSourceType === "url"}
                 onChange={() => {
                   setVideoSourceType("url");
+                  setLibraryError(null);
                   setFileError(null);
                 }}
                 className="h-4 w-4 accent-slate-900 cursor-pointer"
@@ -456,7 +602,104 @@ export default function TikTokVideoStudio({
             </div>
           </div>
 
-          {videoSourceType === "file_upload" ? (
+          {videoSourceType === "library" ? (
+            <div className="space-y-2.5">
+              {library.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-500">
+                  Kho lưu trữ (.tiktok-uploads) hiện chưa có file .mp4 nào. Hãy tải file mới hoặc đợi Worker tự dựng video.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[300px] overflow-y-auto pr-1">
+                  {library.map((item) => {
+                    const isSelected = selectedLibraryFile === item.filename;
+                    const originLabel =
+                      item.origin === "auto_render"
+                        ? "AI tự dựng"
+                        : item.origin === "carousel"
+                          ? "Carousel"
+                          : "Upload thủ công";
+                    return (
+                      <div
+                        key={item.filename}
+                        onClick={() => handleSelectLibraryItem(item)}
+                        className={`rounded-xl border p-3 text-xs cursor-pointer transition-colors ${
+                          isSelected
+                            ? "border-blue-600 bg-blue-50/50 ring-1 ring-blue-200"
+                            : "border-slate-200 bg-white hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                                  isSelected ? "bg-blue-600" : "bg-slate-300"
+                                }`}
+                              />
+                              <p
+                                className="font-bold text-slate-900 truncate"
+                                title={item.linked_title || item.filename}
+                              >
+                                {item.linked_title || item.filename}
+                              </p>
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
+                                {originLabel}
+                              </span>
+                              <span>{(item.size_bytes / (1024 * 1024)).toFixed(2)} MB</span>
+                              <span>· {formatDateTime(item.modified_at)}</span>
+                              {item.linked_status && (
+                                <span
+                                  className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${
+                                    VIDEO_STATUS_BADGE[item.linked_status] ?? VIDEO_STATUS_BADGE.ready
+                                  }`}
+                                >
+                                  {item.linked_status}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div
+                            className="flex items-center gap-1 shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setPreviewFile(item)}
+                              className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                            >
+                              Xem
+                            </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                disabled={deletingFile === item.filename}
+                                onClick={() => void handleDeleteLibraryItem(item)}
+                                className="rounded-lg border border-rose-200 bg-white hover:bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 cursor-pointer disabled:opacity-50"
+                              >
+                                {deletingFile === item.filename ? "..." : "Xóa"}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {selectedLibraryFile && (
+                <p className="text-[11px] font-semibold text-emerald-700">
+                  ✓ Đang chọn file từ kho lưu trữ: <code>{selectedLibraryFile}</code>
+                </p>
+              )}
+              {libraryError && (
+                <p className="text-xs font-medium text-rose-700">
+                  <span role="img" aria-label="Lỗi">❌</span> {libraryError.replace(/^Lỗi:\s*/, "")}
+                </p>
+              )}
+            </div>
+          ) : videoSourceType === "file_upload" ? (
             <div className="space-y-1">
               <label htmlFor="tiktok-video-file" className="block text-xs font-bold text-slate-700">
                 Chọn file video <span aria-hidden="true" className="text-rose-600">*</span>
@@ -780,7 +1023,9 @@ export default function TikTokVideoStudio({
             {submitting
               ? "Đang xử lý…"
               : action === "publish_now"
-                ? "Tải lên & Đăng TikTok ngay"
+                ? videoSourceType === "library"
+                  ? "Đăng video từ kho lên TikTok ngay"
+                  : "Tải lên & Đăng TikTok ngay"
                 : action === "schedule"
                   ? "Lên lịch đăng TikTok"
                   : "Lưu nháp video TikTok"}
@@ -788,63 +1033,174 @@ export default function TikTokVideoStudio({
         </div>
       </form>
 
-      <div className="border-t border-slate-100 pt-4 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Video TikTok gần đây ({videos.length})
-          </h3>
-          <button
-            type="button"
-            onClick={onReload}
-            className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
-          >
-            Làm mới trạng thái
-          </button>
-        </div>
+      <div className="border-t border-slate-100 pt-4 space-y-3">
+        {(() => {
+          const counts = {
+            all: videos.length,
+            scheduled: videos.filter((v) => v.status === "scheduled" || v.status === "publishing").length,
+            published: videos.filter((v) => v.status === "published").length,
+            failed: videos.filter((v) => v.status === "failed").length,
+            ready: videos.filter((v) => v.status === "ready").length,
+          };
+          const filtered = videos.filter((v) => {
+            if (videoFilter === "all") return true;
+            if (videoFilter === "scheduled") return v.status === "scheduled" || v.status === "publishing";
+            return v.status === videoFilter;
+          });
+          const pageSize = 8;
+          const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+          const safePage = Math.min(Math.max(1, videoPage), totalPages);
+          const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+          const libByName = new Map(library.map((item) => [item.filename.toLowerCase(), item]));
 
-        {videos.length === 0 ? (
-          <p className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 text-xs text-slate-500">
-            Chưa có video TikTok nào được tải lên hoặc hẹn giờ.
-          </p>
-        ) : (
-          <ul className="space-y-2">
-            {videos.map((v) => (
-              <li
-                key={v.id}
-                className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-3 flex flex-wrap items-start justify-between gap-3 text-xs"
-              >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-slate-900 break-words">{v.title}</span>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                        VIDEO_STATUS_BADGE[v.status] ?? VIDEO_STATUS_BADGE.ready
-                      }`}
-                    >
-                      {v.status}
-                    </span>
-                    <span className="text-[10px] rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-slate-600">
-                      {v.privacy_level}
-                    </span>
+          return (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Danh sách Video TikTok ({filtered.length}/{videos.length})
+                  </h3>
+                  <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                    {(
+                      [
+                        { id: "all", label: `Tất cả (${counts.all})` },
+                        { id: "scheduled", label: `Chờ đăng (${counts.scheduled})` },
+                        { id: "published", label: `Đã đăng (${counts.published})` },
+                        { id: "failed", label: `Lỗi (${counts.failed})` },
+                        { id: "ready", label: `Nháp (${counts.ready})` },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          setVideoFilter(f.id);
+                          setVideoPage(1);
+                        }}
+                        className={`rounded-md px-2 py-0.5 font-semibold cursor-pointer ${
+                          videoFilter === f.id
+                            ? "bg-white text-slate-900 shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
                   </div>
-                  <p className="text-[11px] text-slate-600 line-clamp-2 whitespace-pre-wrap">{v.caption}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {v.video_source_type === "file_upload"
-                      ? `File MP4${v.file_size_bytes ? ` · ${(v.file_size_bytes / (1024 * 1024)).toFixed(2)} MB` : ""}`
-                      : `URL: ${v.media_url ?? "—"}`}
-                    {v.job_scheduled_for ? ` · Lịch: ${formatDateTime(v.job_scheduled_for)}` : ""}
-                    {v.tiktok_publish_id ? ` · publish_id: ${v.tiktok_publish_id}` : ""}
-                  </p>
-                  {(v.error_message || v.job_error_message) && (
-                    <p className="text-[11px] font-medium text-rose-700 break-words">
-                      Lỗi: {v.error_message || v.job_error_message}
-                    </p>
-                  )}
                 </div>
-              </li>
-            ))}
-          </ul>
-        )}
+                <button
+                  type="button"
+                  onClick={onReload}
+                  className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                >
+                  Làm mới trạng thái
+                </button>
+              </div>
+
+              {paged.length === 0 ? (
+                <p className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 text-xs text-slate-500">
+                  Không có video TikTok nào thuộc mục đã chọn.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {paged.map((v) => {
+                    const matchedLib = v.file_name ? libByName.get(v.file_name.toLowerCase()) ?? null : null;
+                    const canPublishNow =
+                      canEdit && (v.status === "scheduled" || v.status === "failed" || v.status === "ready");
+                    return (
+                      <li
+                        key={v.id}
+                        className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-3 flex flex-wrap items-start justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-slate-900 break-words">{v.title}</span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                VIDEO_STATUS_BADGE[v.status] ?? VIDEO_STATUS_BADGE.ready
+                              }`}
+                            >
+                              {v.status}
+                            </span>
+                            <span className="text-[10px] rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-slate-600">
+                              {v.privacy_level}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 line-clamp-2 whitespace-pre-wrap">{v.caption}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {v.video_source_type === "file_upload"
+                              ? v.has_local_file
+                                ? `File trong kho (${v.file_name})${v.file_size_bytes ? ` · ${(v.file_size_bytes / (1024 * 1024)).toFixed(2)} MB` : ""}`
+                                : "Tự dựng video 9:16 khi đến giờ đăng"
+                              : `URL: ${v.media_url ?? "—"}`}
+                            {v.job_scheduled_for ? ` · Lịch: ${formatDateTime(v.job_scheduled_for)}` : ""}
+                            {v.tiktok_publish_id ? ` · publish_id: ${v.tiktok_publish_id}` : ""}
+                          </p>
+                          {(v.error_message || v.job_error_message) && (
+                            <p className="text-[11px] font-medium text-rose-700 break-words">
+                              Lỗi: {v.error_message || v.job_error_message}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {matchedLib && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewFile(matchedLib)}
+                              className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                            >
+                              Xem video
+                            </button>
+                          )}
+                          {canPublishNow && (
+                            <button
+                              type="button"
+                              disabled={publishingVideoId === v.id}
+                              onClick={() => void handlePublishExistingNow(v)}
+                              className="rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                            >
+                              {publishingVideoId === v.id
+                                ? "Đang gửi..."
+                                : v.status === "failed"
+                                  ? "Thử đăng lại ngay"
+                                  : "Đăng ngay"}
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between pt-1 text-xs text-slate-600">
+                  <span>
+                    Trang {safePage}/{totalPages}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setVideoPage((p) => Math.max(1, p - 1))}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    >
+                      Trước
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setVideoPage((p) => Math.min(totalPages, p + 1))}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    >
+                      Sau
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })()}
       </div>
     </section>
   );

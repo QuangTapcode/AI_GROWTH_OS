@@ -20,6 +20,7 @@ const NOT_CONNECTED: TikTokVideosResponse = {
     sandbox_privacy_default: "SELF_ONLY",
   },
   items: [],
+  library: [],
 };
 
 /** TikTok upload & schedule block that loads its own data, so any page can host it. */
@@ -69,6 +70,7 @@ export default function TikTokStudioSection({
         canEdit={canEdit}
         connection={data.tikTok.connection}
         videos={data.tikTok.items}
+        library={data.tikTok.library ?? []}
         artifacts={data.artifacts}
         onToast={(message) => setToast({ message, tone: "success" })}
         onReload={reload}

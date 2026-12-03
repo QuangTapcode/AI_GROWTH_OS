@@ -113,6 +113,8 @@ type DiscussionThread = {
   replies: DiscussionReply[];
   participants_count: number;
   facebook_post_id: string | null;
+  already_published_in_active_group?: boolean;
+  published_group_post_url?: string | null;
   created_at: string;
 };
 
@@ -388,6 +390,12 @@ type HubResponse = {
     total_comments?: number;
     total_shares?: number;
     total_engagement?: number;
+    growth_series?: {
+      date: string;
+      members: number;
+      cumulative_posts: number;
+      engagement: number;
+    }[];
     created_at: string;
     updated_at: string;
   }[];
@@ -709,6 +717,8 @@ export default function CommunityGrowthHub({
   const [metricsPage, setMetricsPage] = useState<number>(1);
   const [commentsPage, setCommentsPage] = useState<number>(1);
   const [discussionsPage, setDiscussionsPage] = useState<number>(1);
+  const [groupStatsView, setGroupStatsView] = useState<"dashboard" | "chart">("dashboard");
+  const [groupChartMetric, setGroupChartMetric] = useState<"members" | "posts" | "engagement" | "overview">("members");
   const [dailyFilter, setDailyFilter] = useState<
     "all" | "published" | "scheduled" | "failed" | "fanpage_only" | WeekFilterId
   >("all");
@@ -3045,141 +3055,689 @@ export default function CommunityGrowthHub({
           </span>
         </div>
 
-        {/* BẢNG QUẢN LÝ & THỐNG KÊ DÙNG CHUNG CHO CÁC GROUP ĐƯỢC TẠO */}
-        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-xs font-bold text-slate-900">
-                Quản lý Danh sách Group Cộng đồng &amp; Bảng Thống kê Dùng chung ({(hub.group_profiles ?? []).length} Group)
-              </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Mỗi Group có thông số thành viên, mục tiêu, chu kỳ theo dõi, số bài đã đăng và tương tác hoàn toàn độc lập. Bấm chọn Group để xem chi tiết hoặc thêm/xóa Group bất kỳ lúc nào.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCreatingNewGroup((v) => !v)}
-              className="rounded-lg border border-blue-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
-            >
-              {creatingNewGroup ? "Đóng biểu mẫu thêm Group" : "+ Thêm Group Cộng đồng mới"}
-            </button>
-          </div>
+        {/* DASHBOARD GROUP ĐANG CHỌN & BIỂU ĐỒ TĂNG TRƯỞNG CHUNG */}
+        {(() => {
+          const allProfiles = hub.group_profiles ?? [];
+          const activeIdx = Math.max(0, allProfiles.findIndex((p) => p.is_active));
+          const activeProfile = allProfiles[activeIdx] ?? allProfiles[0] ?? null;
+          const GROUP_COLORS = [
+            "#2563eb",
+            "#059669",
+            "#d97706",
+            "#7c3aed",
+            "#e11d48",
+            "#0891b2",
+            "#ea580c",
+            "#4f46e5",
+            "#0d9488",
+            "#c026d3",
+          ];
+          const formatShortDate = (iso: string) => {
+            const parts = iso.split("-");
+            if (parts.length === 3) return `${parts[2]}/${parts[1]}`;
+            return iso;
+          };
 
-          {/* BẢNG THỐNG KÊ DÙNG CHUNG CHO TẤT CẢ CÁC GROUP ĐÃ TẠO */}
-          <div className="rounded-lg border border-slate-200 bg-white overflow-x-auto">
-            <table className="w-full min-w-[880px] text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th scope="col" className="px-3.5 py-2.5 font-semibold">Tên Group Cộng đồng &amp; Liên kết</th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Chu kỳ theo dõi</th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Thành viên (Ban đầu → Hiện tại / Mục tiêu)</th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Bài đã đăng / Lịch hẹn</th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Lời mời đã gửi</th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Tương tác (Thích · BL · CS)</th>
-                  <th scope="col" className="px-3.5 py-2.5 font-semibold text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {(hub.group_profiles ?? []).map((gp, idx) => {
-                  const isCurrent = gp.is_active;
-                  const currentMem = isCurrent ? currentMembersCount : gp.group_member_count;
-                  const targetMem = isCurrent ? currentWeekTargetCount : gp.week1_target;
-                  const memDelta = currentMem - gp.baseline_member_count;
-                  const pubCnt = isCurrent ? publishedGroupCount : gp.published_posts_count;
-                  const schedCnt = isCurrent ? scheduledGroupCount : gp.scheduled_posts_count;
-                  const likesCnt = isCurrent ? (hub.stats.total_post_likes ?? 0) : (gp.total_likes ?? 0);
-                  const cmtCnt = isCurrent ? (hub.stats.total_post_comments ?? 0) : (gp.total_comments ?? 0);
-                  const shareCnt = isCurrent ? (hub.stats.total_post_shares ?? 0) : (gp.total_shares ?? 0);
-                  const invTotal = isCurrent ? (hub.stats.invites_sent_total ?? 0) : (gp.invites_sent_total ?? 0);
+          const getGroupMetrics = (gp: NonNullable<HubResponse["group_profiles"]>[number]) => {
+            const isCurrent = gp.is_active;
+            const currentMem = isCurrent ? currentMembersCount : gp.group_member_count;
+            const targetMem = isCurrent ? currentWeekTargetCount : gp.week1_target;
+            const memDelta = currentMem - gp.baseline_member_count;
+            const pubCnt = isCurrent ? publishedGroupCount : gp.published_posts_count;
+            const schedCnt = isCurrent ? scheduledGroupCount : gp.scheduled_posts_count;
+            const likesCnt = isCurrent ? (hub.stats.total_post_likes ?? 0) : (gp.total_likes ?? 0);
+            const cmtCnt = isCurrent ? (hub.stats.total_post_comments ?? 0) : (gp.total_comments ?? 0);
+            const shareCnt = isCurrent ? (hub.stats.total_post_shares ?? 0) : (gp.total_shares ?? 0);
+            const totalEng = likesCnt + cmtCnt + shareCnt;
+            const invTotal = isCurrent ? (hub.stats.invites_sent_total ?? 0) : (gp.invites_sent_total ?? 0);
+            const inv7d = isCurrent ? (hub.stats.invites_sent_7d ?? 0) : (gp.invites_sent_7d ?? 0);
+            const startMs = gp.tracking_start_date ? new Date(gp.tracking_start_date).getTime() : Date.now();
+            const rawElapsed = Number.isNaN(startMs)
+              ? 1
+              : Math.floor((Date.now() - startMs) / 86_400_000) + 1;
+            const trackingDaysSafe = Math.max(1, gp.tracking_days || 7);
+            const elapsedDays = Math.min(trackingDaysSafe, Math.max(1, rawElapsed));
+            const memberPct = Math.min(100, Math.round((currentMem / Math.max(1, targetMem)) * 100));
+            const timePct = Math.min(100, Math.round((elapsedDays / trackingDaysSafe) * 100));
+            const isGoalMet = currentMem >= targetMem;
+            return {
+              isCurrent,
+              currentMem,
+              targetMem,
+              memDelta,
+              pubCnt,
+              schedCnt,
+              likesCnt,
+              cmtCnt,
+              shareCnt,
+              totalEng,
+              invTotal,
+              inv7d,
+              trackingDaysSafe,
+              elapsedDays,
+              memberPct,
+              timePct,
+              isGoalMet,
+            };
+          };
 
-                  return (
-                    <tr
-                      key={gp.id}
-                      className={isCurrent ? "bg-blue-50/50" : "hover:bg-slate-50/80"}
+          return (
+            <div className="mt-4 space-y-4">
+              {/* THANH CHỌN GROUP & CHUYỂN CHẾ ĐỘ XEM */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/90 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                  <label
+                    htmlFor="active-group-selector"
+                    className="text-xs font-bold text-slate-700 whitespace-nowrap"
+                  >
+                    Group đang chọn ({allProfiles.length}):
+                  </label>
+                  <select
+                    id="active-group-selector"
+                    value={activeProfile?.id ?? ""}
+                    disabled={!canEdit || !!busyAction || allProfiles.length === 0}
+                    onChange={(e) => {
+                      const chosen = allProfiles.find((p) => p.id === e.target.value);
+                      if (chosen && !chosen.is_active) {
+                        void handleSwitchGroupProfile({
+                          profileId: chosen.id,
+                          groupUrl: chosen.group_url,
+                        });
+                      }
+                    }}
+                    className="max-w-full sm:min-w-[320px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-xs focus:border-blue-500 focus:outline-none disabled:opacity-60"
+                  >
+                    {allProfiles.map((gp, idx) => {
+                      const m = getGroupMetrics(gp);
+                      return (
+                        <option key={gp.id} value={gp.id}>
+                          Group #{idx + 1}: {gp.community_name} ({m.currentMem} TV · {m.pubCnt} bài)
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setGroupStatsView("dashboard")}
+                      className={`rounded-md px-3 py-1 font-semibold transition-colors ${
+                        groupStatsView === "dashboard"
+                          ? "bg-blue-700 text-white"
+                          : "text-slate-600 hover:bg-slate-50"
+                      }`}
                     >
-                      <td className="px-3.5 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-bold text-slate-900">
-                            Group #{idx + 1}: {gp.community_name}
+                      Dashboard Group
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGroupStatsView("chart")}
+                      className={`rounded-md px-3 py-1 font-semibold transition-colors ${
+                        groupStatsView === "chart"
+                          ? "bg-blue-700 text-white"
+                          : "text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      Biểu đồ so sánh ({allProfiles.length})
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCreatingNewGroup((v) => !v)}
+                    className="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                  >
+                    {creatingNewGroup ? "Đóng biểu mẫu" : "+ Thêm Group mới"}
+                  </button>
+                </div>
+              </div>
+
+              {/* CHẾ ĐỘ 1: CHỈ HIỂN THỊ 1 DASHBOARD CỦA GROUP ĐANG CHỌN */}
+              {groupStatsView === "dashboard" && activeProfile ? (
+                (() => {
+                  const m = getGroupMetrics(activeProfile);
+                  return (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold uppercase tracking-widest text-blue-700">
+                            Group Dashboard / Group #{activeIdx + 1}
+                            {activeProfile.is_legacy_primary
+                              ? " · Group gốc"
+                              : ` · Chu kỳ ${m.trackingDaysSafe} ngày`}
+                          </p>
+                          <h4 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900">
+                            {activeProfile.community_name}
+                          </h4>
+                          <p className="mt-1.5 text-sm text-slate-600">
+                            Theo dõi từ{" "}
+                            <span className="font-semibold text-slate-800">
+                              {activeProfile.tracking_start_date}
+                            </span>{" "}
+                            · Tăng trưởng:{" "}
+                            <span className="font-semibold text-slate-800">
+                              {activeProfile.baseline_member_count} → {m.currentMem} / {m.targetMem} TV
+                            </span>{" "}
+                            ({m.memDelta >= 0 ? `+${m.memDelta}` : m.memDelta}) ·{" "}
+                            <a
+                              href={activeProfile.group_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-semibold text-blue-700 hover:underline break-all"
+                            >
+                              {activeProfile.group_url}
+                            </a>
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                            {m.isGoalMet ? "Đạt mục tiêu" : `Ngày ${m.elapsedDays}/${m.trackingDaysSafe}`}
                           </span>
-                          {isCurrent && (
-                            <span className="rounded bg-blue-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                              Đang chọn
-                            </span>
-                          )}
-                          {gp.is_legacy_primary && (
-                            <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
-                              Group gốc
-                            </span>
-                          )}
-                        </div>
-                        <a
-                          href={gp.group_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-0.5 block text-[11px] text-blue-700 hover:underline truncate max-w-xs"
-                        >
-                          {gp.group_url}
-                        </a>
-                      </td>
-                      <td className="px-3 py-3 text-slate-700">
-                        <div className="font-semibold">{gp.tracking_days} ngày</div>
-                        <div className="text-[11px] text-slate-500">Từ {gp.tracking_start_date}</div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <div className="font-semibold text-slate-900">
-                          {gp.baseline_member_count} → <span className="text-emerald-700">{currentMem}</span> / {targetMem} TV
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          Tăng trưởng: {memDelta >= 0 ? `+${memDelta}` : memDelta} TV · Quota mời: {gp.daily_invite_limit}/ngày
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <span className="font-semibold text-emerald-700">{pubCnt} đã đăng</span>
-                        <span className="text-slate-400"> · </span>
-                        <span className="font-medium text-slate-700">{schedCnt} hẹn giờ</span>
-                      </td>
-                      <td className="px-3 py-3 font-medium text-slate-800">
-                        {invTotal} lượt
-                      </td>
-                      <td className="px-3 py-3 text-slate-700">
-                        <span className="font-semibold text-slate-900">{likesCnt + cmtCnt + shareCnt}</span>{" "}
-                        <span className="text-[11px] text-slate-500">
-                          ({likesCnt} thích · {cmtCnt} BL · {shareCnt} CS)
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            disabled={!canEdit || !!busyAction || isCurrent}
-                            onClick={() => void handleSwitchGroupProfile({ profileId: gp.id, groupUrl: gp.group_url })}
-                            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                              isCurrent
-                                ? "bg-emerald-100 text-emerald-800 cursor-default"
-                                : "bg-blue-700 text-white hover:bg-blue-800"
-                            }`}
-                          >
-                            {isCurrent ? "Đang xem" : "Chọn xem"}
-                          </button>
-                          {!gp.is_legacy_primary && (
+                          {!activeProfile.is_legacy_primary && (
                             <button
                               type="button"
                               disabled={!canEdit || !!busyAction}
-                              onClick={() => void handleDeleteGroupProfile(gp)}
-                              className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                              onClick={() => void handleDeleteGroupProfile(activeProfile)}
+                              className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                             >
-                              {busyAction === `delete_group_${gp.id}` ? "Đang xóa..." : "Xóa Group"}
+                              {busyAction === `delete_group_${activeProfile.id}`
+                                ? "Đang xóa..."
+                                : "Xóa Group"}
                             </button>
                           )}
                         </div>
-                      </td>
-                    </tr>
+                      </div>
+
+                      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                        <div className="rounded-xl bg-slate-50 p-4">
+                          <p className="text-xs text-slate-500">Thành viên hiện tại</p>
+                          <p className="mt-1 text-2xl font-bold text-slate-900">{m.currentMem}</p>
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            Mục tiêu {m.targetMem} ({m.memDelta >= 0 ? `+${m.memDelta}` : m.memDelta} từ mốc {activeProfile.baseline_member_count})
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 p-4">
+                          <p className="text-xs text-slate-500">Bài đã đăng</p>
+                          <p className="mt-1 text-2xl font-bold text-emerald-700">{m.pubCnt}</p>
+                          <p className="mt-1 text-[11px] text-slate-500">Đã xuất bản lên Group</p>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 p-4">
+                          <p className="text-xs text-slate-500">Đang/chờ đăng</p>
+                          <p className="mt-1 text-2xl font-bold text-blue-700">{m.schedCnt}</p>
+                          <p className="mt-1 text-[11px] text-slate-500">Tự động 09:00 hằng ngày</p>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 p-4">
+                          <p className="text-xs text-slate-500">Lời mời đã gửi</p>
+                          <p className="mt-1 text-2xl font-bold text-slate-900">{m.invTotal}</p>
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            7 ngày: {m.inv7d} · Hạn mức {activeProfile.daily_invite_limit}/ngày
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 p-4">
+                          <p className="text-xs text-slate-500">Tổng tương tác</p>
+                          <p className="mt-1 text-2xl font-bold text-slate-900">{m.totalEng}</p>
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            {m.likesCnt} thích · {m.cmtCnt} BL · {m.shareCnt} CS
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2 pt-3 border-t border-slate-100">
+                        <div>
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                            <span>Tiến độ mục tiêu thành viên</span>
+                            <span className="text-emerald-700">
+                              {m.memberPct}% ({m.currentMem}/{m.targetMem} TV)
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-emerald-600 transition-all"
+                              style={{ width: `${m.memberPct}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                            <span>Tiến độ chu kỳ theo dõi</span>
+                            <span className="text-blue-700">
+                              Ngày {m.elapsedDays}/{m.trackingDaysSafe} ({m.timePct}%)
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-blue-600 transition-all"
+                              style={{ width: `${m.timePct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   );
-                })}
-              </tbody>
-            </table>
-          </div>
+                })()
+              ) : groupStatsView === "chart" ? (
+                /* CHẾ ĐỘ 2: BIỂU ĐỒ TĂNG TRƯỞNG CHUNG CHO TẤT CẢ CÁC GROUP */
+                (() => {
+                  const seriesByGroup = allProfiles.map((gp, idx) => {
+                    const color = GROUP_COLORS[idx % GROUP_COLORS.length];
+                    const m = getGroupMetrics(gp);
+                    const rawSeries =
+                      gp.growth_series && gp.growth_series.length > 0
+                        ? gp.growth_series
+                        : [
+                            {
+                              date: gp.tracking_start_date || new Date().toISOString().slice(0, 10),
+                              members: m.currentMem,
+                              cumulative_posts: m.pubCnt,
+                              engagement: m.totalEng,
+                            },
+                          ];
+                    const byDate = new Map(rawSeries.map((pt) => [pt.date, pt]));
+                    return { gp, idx, color, m, rawSeries, byDate };
+                  });
+
+                  const allDates = Array.from(
+                    new Set(seriesByGroup.flatMap((s) => s.rawSeries.map((p) => p.date)))
+                  ).sort();
+
+                  const metricLabelMap: Record<typeof groupChartMetric, string> = {
+                    members: "Thành viên",
+                    posts: "Bài đã đăng",
+                    engagement: "Tổng tương tác",
+                    overview: "Tổng quan (Cột)",
+                  };
+
+                  const getVal = (
+                    pt: { members: number; cumulative_posts: number; engagement: number },
+                    metric: "members" | "posts" | "engagement"
+                  ) => (metric === "members" ? pt.members : metric === "posts" ? pt.cumulative_posts : pt.engagement);
+
+                  // Chart SVG geometry
+                  const W = 760;
+                  const H = 270;
+                  const padL = 46;
+                  const padR = 36;
+                  const padT = 22;
+                  const padB = 34;
+                  const plotW = W - padL - padR;
+                  const plotH = H - padT - padB;
+
+                  const lineMetric: "members" | "posts" | "engagement" =
+                    groupChartMetric === "overview" ? "members" : groupChartMetric;
+
+                  const maxLineVal = Math.max(
+                    4,
+                    ...seriesByGroup.flatMap((s) => s.rawSeries.map((pt) => getVal(pt, lineMetric)))
+                  );
+                  const niceMax = Math.ceil(maxLineVal / 4) * 4;
+                  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(niceMax * r));
+
+                  const xForDateIdx = (i: number) =>
+                    allDates.length <= 1 ? padL + plotW / 2 : padL + (i / (allDates.length - 1)) * plotW;
+                  const yForVal = (v: number) => padT + plotH - (v / Math.max(1, niceMax)) * plotH;
+
+                  const maxXLabels = 8;
+                  const xStep = Math.max(1, Math.ceil(allDates.length / maxXLabels));
+
+                  // Grouped bar geometry (overview)
+                  const barCategories = [
+                    { key: "members" as const, label: "Thành viên" },
+                    { key: "posts" as const, label: "Bài đã đăng" },
+                    { key: "engagement" as const, label: "Tổng tương tác" },
+                  ];
+                  const maxBarVal = Math.max(
+                    4,
+                    ...seriesByGroup.flatMap((s) => [s.m.currentMem, s.m.pubCnt, s.m.totalEng])
+                  );
+                  const niceBarMax = Math.ceil(maxBarVal / 4) * 4;
+                  const barYTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(niceBarMax * r));
+
+                  return (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-widest text-blue-700">
+                            Biểu đồ tăng trưởng chung ({allProfiles.length} Group)
+                          </p>
+                          <h4 className="mt-1 text-lg font-bold text-slate-900">
+                            So sánh tiến độ phát triển riêng của từng Group trên cùng trục thời gian
+                          </h4>
+                        </div>
+                        <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                          {(["members", "posts", "engagement", "overview"] as const).map((mk) => (
+                            <button
+                              key={mk}
+                              type="button"
+                              onClick={() => setGroupChartMetric(mk)}
+                              className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                                groupChartMetric === mk
+                                  ? "bg-white text-blue-700 shadow-xs"
+                                  : "text-slate-600 hover:text-slate-900"
+                              }`}
+                            >
+                              {metricLabelMap[mk]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* CHÚ GIẢI MÀU TỪNG GROUP (BẤM ĐỂ CHUYỂN GROUP) */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {seriesByGroup.map(({ gp, idx, color, m }) => {
+                          const currentVal =
+                            groupChartMetric === "posts"
+                              ? `${m.pubCnt} bài`
+                              : groupChartMetric === "engagement"
+                                ? `${m.totalEng} tương tác`
+                                : `${m.currentMem} TV`;
+                          return (
+                            <button
+                              key={`legend_${gp.id}`}
+                              type="button"
+                              disabled={!canEdit || !!busyAction}
+                              onClick={() => {
+                                if (!gp.is_active) {
+                                  void handleSwitchGroupProfile({
+                                    profileId: gp.id,
+                                    groupUrl: gp.group_url,
+                                  });
+                                }
+                              }}
+                              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs transition-colors ${
+                                gp.is_active
+                                  ? "border-blue-300 bg-blue-50/70 font-bold text-slate-900"
+                                  : "border-slate-200 bg-white font-medium text-slate-700 hover:bg-slate-50"
+                              }`}
+                            >
+                              <span
+                                className="h-2.5 w-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: color }}
+                              />
+                              <span className="truncate max-w-[220px]">
+                                Group #{idx + 1}: {gp.community_name}
+                              </span>
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                {currentVal}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* KHUNG BIỂU ĐỒ SVG */}
+                      <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+                        {groupChartMetric !== "overview" ? (
+                          <svg
+                            viewBox={`0 0 ${W} ${H}`}
+                            className="w-full h-auto overflow-visible"
+                            role="img"
+                            aria-label={`Biểu đồ đường so sánh ${metricLabelMap[groupChartMetric]} giữa các Group`}
+                          >
+                            {/* Lưới ngang & trục Y */}
+                            {yTicks.map((tick) => {
+                              const y = yForVal(tick);
+                              return (
+                                <g key={`yt_${tick}`}>
+                                  <line
+                                    x1={padL}
+                                    y1={y}
+                                    x2={W - padR}
+                                    y2={y}
+                                    stroke="#e2e8f0"
+                                    strokeDasharray={tick === 0 ? undefined : "3 3"}
+                                    strokeWidth={1}
+                                  />
+                                  <text
+                                    x={padL - 10}
+                                    y={y + 4}
+                                    textAnchor="end"
+                                    className="fill-slate-400 text-[11px] font-medium"
+                                  >
+                                    {tick}
+                                  </text>
+                                </g>
+                              );
+                            })}
+
+                            {/* Nhãn ngày trục X */}
+                            {allDates.map((d, di) => {
+                              const isFirstOrLast = di === 0 || di === allDates.length - 1;
+                              if (!isFirstOrLast && di % xStep !== 0) return null;
+                              const x = xForDateIdx(di);
+                              return (
+                                <text
+                                  key={`xt_${d}`}
+                                  x={x}
+                                  y={H - 10}
+                                  textAnchor="middle"
+                                  className="fill-slate-500 text-[11px] font-medium"
+                                >
+                                  {formatShortDate(d)}
+                                </text>
+                              );
+                            })}
+
+                            {/* Đường phát triển riêng của từng Group */}
+                            {seriesByGroup.map(({ gp, color, byDate }) => {
+                              const points: { x: number; y: number; date: string; val: number }[] = [];
+                              allDates.forEach((d, di) => {
+                                const pt = byDate.get(d);
+                                if (!pt) return;
+                                const val = getVal(pt, lineMetric);
+                                points.push({ x: xForDateIdx(di), y: yForVal(val), date: d, val });
+                              });
+                              if (points.length === 0) return null;
+                              const polylineStr = points.map((p) => `${p.x},${p.y}`).join(" ");
+                              const lastPt = points[points.length - 1];
+                              const areaPath =
+                                gp.is_active && points.length > 1
+                                  ? `M ${points[0].x},${padT + plotH} L ${points
+                                      .map((p) => `${p.x},${p.y}`)
+                                      .join(" L ")} L ${lastPt.x},${padT + plotH} Z`
+                                  : null;
+
+                              return (
+                                <g key={`line_${gp.id}`}>
+                                  {areaPath && (
+                                    <path d={areaPath} fill={color} fillOpacity={0.07} />
+                                  )}
+                                  {points.length > 1 && (
+                                    <polyline
+                                      fill="none"
+                                      stroke={color}
+                                      strokeWidth={gp.is_active ? 3 : 2.25}
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      points={polylineStr}
+                                    />
+                                  )}
+                                  {points.map((p) => (
+                                    <circle
+                                      key={`pt_${gp.id}_${p.date}`}
+                                      cx={p.x}
+                                      cy={p.y}
+                                      r={gp.is_active ? 4.2 : 3.5}
+                                      fill={color}
+                                      stroke="#ffffff"
+                                      strokeWidth={1.75}
+                                    >
+                                      <title>
+                                        {gp.community_name} · {formatShortDate(p.date)}: {p.val}{" "}
+                                        {metricLabelMap[lineMetric].toLowerCase()}
+                                      </title>
+                                    </circle>
+                                  ))}
+                                  <text
+                                    x={lastPt.x + 8}
+                                    y={lastPt.y + 4}
+                                    fill={color}
+                                    className="text-[11px] font-bold"
+                                  >
+                                    {lastPt.val}
+                                  </text>
+                                </g>
+                              );
+                            })}
+                          </svg>
+                        ) : (
+                          <svg
+                            viewBox={`0 0 ${W} ${H}`}
+                            className="w-full h-auto overflow-visible"
+                            role="img"
+                            aria-label="Biểu đồ cột so sánh tổng quan giữa các Group"
+                          >
+                            {barYTicks.map((tick) => {
+                              const y = padT + plotH - (tick / Math.max(1, niceBarMax)) * plotH;
+                              return (
+                                <g key={`byt_${tick}`}>
+                                  <line
+                                    x1={padL}
+                                    y1={y}
+                                    x2={W - padR}
+                                    y2={y}
+                                    stroke="#e2e8f0"
+                                    strokeDasharray={tick === 0 ? undefined : "3 3"}
+                                    strokeWidth={1}
+                                  />
+                                  <text
+                                    x={padL - 10}
+                                    y={y + 4}
+                                    textAnchor="end"
+                                    className="fill-slate-400 text-[11px] font-medium"
+                                  >
+                                    {tick}
+                                  </text>
+                                </g>
+                              );
+                            })}
+
+                            {barCategories.map((cat, ci) => {
+                              const groupSlotW = plotW / barCategories.length;
+                              const slotCenter = padL + ci * groupSlotW + groupSlotW / 2;
+                              const count = Math.max(1, seriesByGroup.length);
+                              const barGap = 8;
+                              const barW = Math.min(44, Math.max(12, (groupSlotW * 0.66 - barGap * (count - 1)) / count));
+                              const totalBarsW = count * barW + (count - 1) * barGap;
+                              const startX = slotCenter - totalBarsW / 2;
+
+                              return (
+                                <g key={`cat_${cat.key}`}>
+                                  {seriesByGroup.map(({ gp, color, m }, gi) => {
+                                    const val =
+                                      cat.key === "members"
+                                        ? m.currentMem
+                                        : cat.key === "posts"
+                                          ? m.pubCnt
+                                          : m.totalEng;
+                                    const barH = Math.max(2, (val / Math.max(1, niceBarMax)) * plotH);
+                                    const bx = startX + gi * (barW + barGap);
+                                    const by = padT + plotH - barH;
+                                    return (
+                                      <g key={`bar_${cat.key}_${gp.id}`}>
+                                        <rect
+                                          x={bx}
+                                          y={by}
+                                          width={barW}
+                                          height={barH}
+                                          rx={5}
+                                          fill={color}
+                                          fillOpacity={gp.is_active ? 1 : 0.82}
+                                        >
+                                          <title>
+                                            {gp.community_name} · {cat.label}: {val}
+                                          </title>
+                                        </rect>
+                                        <text
+                                          x={bx + barW / 2}
+                                          y={by - 6}
+                                          textAnchor="middle"
+                                          className="fill-slate-700 text-[11px] font-bold"
+                                        >
+                                          {val}
+                                        </text>
+                                      </g>
+                                    );
+                                  })}
+                                  <text
+                                    x={slotCenter}
+                                    y={H - 10}
+                                    textAnchor="middle"
+                                    className="fill-slate-600 text-xs font-semibold"
+                                  >
+                                    {cat.label}
+                                  </text>
+                                </g>
+                              );
+                            })}
+                          </svg>
+                        )}
+                      </div>
+
+                      {/* THẺ CHUYỂN NHANH & QUẢN LÝ GROUP BÊN DƯỚI BIỂU ĐỒ */}
+                      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 pt-1">
+                        {seriesByGroup.map(({ gp, idx, color, m }) => (
+                          <div
+                            key={`card_mini_${gp.id}`}
+                            className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
+                              gp.is_active
+                                ? "border-blue-300 bg-blue-50/40"
+                                : "border-slate-200 bg-white"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: color }}
+                                />
+                                <p className="font-bold text-slate-900 truncate" title={gp.community_name}>
+                                  #{idx + 1} · {gp.community_name}
+                                </p>
+                              </div>
+                              <p className="mt-1 text-[11px] text-slate-500">
+                                {m.currentMem}/{m.targetMem} TV · {m.pubCnt} bài · {m.totalEng} tương tác
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={!canEdit || !!busyAction}
+                                onClick={() => {
+                                  if (!gp.is_active) {
+                                    void handleSwitchGroupProfile({
+                                      profileId: gp.id,
+                                      groupUrl: gp.group_url,
+                                    });
+                                  }
+                                  setGroupStatsView("dashboard");
+                                }}
+                                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                                  gp.is_active
+                                    ? "bg-blue-100 text-blue-800 hover:bg-blue-200"
+                                    : "bg-blue-700 text-white hover:bg-blue-800"
+                                }`}
+                              >
+                                {gp.is_active ? "Xem chi tiết" : "Chọn"}
+                              </button>
+                              {!gp.is_legacy_primary && (
+                                <button
+                                  type="button"
+                                  disabled={!canEdit || !!busyAction}
+                                  onClick={() => void handleDeleteGroupProfile(gp)}
+                                  className="rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                >
+                                  Xóa
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : null}
 
           {creatingNewGroup && (
             <form
@@ -3287,73 +3845,67 @@ export default function CommunityGrowthHub({
             </form>
           )}
 
-          {/* BẢNG CHI TIẾT TIẾN ĐỘ THEO NGÀY CỦA GROUP ĐANG CHỌN */}
-          {(() => {
-            const activeProfile = (hub.group_profiles ?? []).find((p) => p.is_active);
-            if (!activeProfile) return null;
+          {/* LỘ TRÌNH BÀI ĐĂNG THEO NGÀY CỦA GROUP ĐANG CHỌN (THIẾT KẾ GỌN RÕ) */}
+          {groupStatsView === "dashboard" && activeProfile && (() => {
             const previewDaysCount = Math.min(activeProfile.tracking_days || 7, 14);
             const trackedDays = hub.calendar.daily.slice(0, previewDaysCount);
+            if (trackedDays.length === 0) return null;
             const pubInTracked = trackedDays.filter((d) => d.status === "published").length;
-            const memberGain = currentMembersCount - activeProfile.baseline_member_count;
             return (
-              <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-2.5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-bold text-slate-900">
-                      Tiến độ bài đăng &amp; chỉ số của Group đang chọn: {activeProfile.community_name} (Chu kỳ {activeProfile.tracking_days} ngày)
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Ngày bắt đầu: {activeProfile.tracking_start_date} · Link Group:{" "}
-                      <a
-                        href={activeProfile.group_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-semibold text-blue-700 hover:underline"
-                      >
-                        {activeProfile.group_url}
-                      </a>
+                    <h4 className="text-sm font-bold text-slate-900">
+                      Lộ trình bài đăng {previewDaysCount} ngày đầu
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Lịch xuất bản tự động 09:00 hằng ngày cho Group đang chọn
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-md bg-slate-100 px-2.5 py-1 font-semibold text-slate-800">
-                      Ban đầu: {activeProfile.baseline_member_count} TV
-                    </span>
-                    <span className="rounded-md bg-emerald-100 px-2.5 py-1 font-semibold text-emerald-800">
-                      Hiện tại: {currentMembersCount}/{activeProfile.week1_target} TV ({memberGain >= 0 ? `+${memberGain}` : memberGain})
-                    </span>
-                    <span className="rounded-md bg-blue-50 px-2.5 py-1 font-semibold text-blue-800">
-                      Đã đăng: {publishedGroupCount} bài ({pubInTracked}/{previewDaysCount} ngày đầu)
-                    </span>
-                    <span className="rounded-md bg-slate-100 px-2.5 py-1 font-semibold text-slate-800">
-                      Đã mời 7 ngày: {hub.stats.invites_sent_7d ?? 0} lượt
-                    </span>
-                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                    Hoàn thành {pubInTracked}/{previewDaysCount} ngày
+                  </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 pt-1">
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {trackedDays.map((item, idx) => {
-                    const dp = item.status === "published" ? extractPublishedDateParts(item) : extractItemDateParts(item);
+                    const isPub = item.status === "published";
+                    const dp = isPub ? extractPublishedDateParts(item) : extractItemDateParts(item);
+                    const dateShort = dp.dateDisplay.slice(0, 5);
                     return (
                       <div
                         key={`tracker_${activeProfile.id}_${item.source_id}`}
-                        className={`rounded-lg border p-2 text-[11px] ${
-                          item.status === "published"
-                            ? "border-emerald-300 bg-emerald-50/70"
-                            : "border-slate-200 bg-slate-50"
+                        className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 transition-colors ${
+                          isPub
+                            ? "border-emerald-200 bg-emerald-50/45"
+                            : "border-slate-200 bg-slate-50/60"
                         }`}
                       >
-                        <div className="flex items-center justify-between font-bold text-slate-800">
-                          <span>Ngày {idx + 1}</span>
-                          <span
-                            className={
-                              item.status === "published" ? "text-emerald-700" : "text-amber-700"
-                            }
-                          >
-                            {item.status === "published" ? `Đã đăng (${dp.dateDisplay.slice(0, 5)})` : dp.dateDisplay.slice(0, 5)}
-                          </span>
+                        <div
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                            isPub
+                              ? "bg-emerald-600 text-white"
+                              : "bg-white border border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          {String(idx + 1).padStart(2, "0")}
                         </div>
-                        <p className="mt-1 line-clamp-1 font-medium text-slate-700" title={item.topic_title}>
+                        <p
+                          className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-800"
+                          title={item.topic_title}
+                        >
                           {item.topic_title}
                         </p>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            isPub
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-white border border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          {isPub ? `Đã đăng · ${dateShort}` : `Hẹn · ${dateShort}`}
+                        </span>
                       </div>
                     );
                   })}
@@ -3361,7 +3913,9 @@ export default function CommunityGrowthHub({
               </div>
             );
           })()}
-        </div>
+            </div>
+          );
+        })()}
 
         {/* KHUNG ĐIỀU KHIỂN TỰ ĐỘNG (HỘP XANH NHẠT CHUẨN TEMPLATE AGENT MAPS) */}
         <div className="mt-5 rounded-lg border border-blue-200 bg-blue-50/60 p-4 space-y-3">
@@ -4336,9 +4890,14 @@ export default function CommunityGrowthHub({
             <div className="grid gap-6 lg:grid-cols-12">
               <div className="lg:col-span-8 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Chủ đề thảo luận tương tác trong Cộng đồng ({hub.discussions.length})
-                  </h3>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Chủ đề thảo luận tương tác riêng của Cộng đồng ({hub.discussions.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Chỉ gồm câu hỏi giao lưu, hỏi đáp và chủ đề bạn tự tạo — tách biệt hoàn toàn với bài đăng cẩm nang hằng ngày để không bao giờ đăng trùng.
+                    </p>
+                  </div>
                   {renderPaginationBar(
                     currentDiscPage,
                     totalDiscPages,
@@ -4349,7 +4908,20 @@ export default function CommunityGrowthHub({
                   )}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {pagedDiscussions.map((d) => (
+                  {pagedDiscussions.map((d) => {
+                    const normDiscTitle = d.title.trim().toLowerCase();
+                    const matchedCalPost = hub.calendar.daily.find(
+                      (item) =>
+                        item.is_published_group &&
+                        ((item.topic_title || "").trim().toLowerCase() === normDiscTitle ||
+                          (item.published_post_title || "").trim().toLowerCase() === normDiscTitle)
+                    );
+                    const isAlreadyPublishedInGroup = Boolean(
+                      d.already_published_in_active_group || matchedCalPost
+                    );
+                    const existingGroupUrl =
+                      d.published_group_post_url || matchedCalPost?.group_post_url || null;
+                    return (
                     <article key={d.id} className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col">
                       {d.image_url && (
                         <div className="relative h-36 bg-slate-100 border-b border-slate-100">
@@ -4370,6 +4942,11 @@ export default function CommunityGrowthHub({
                             <span className="text-slate-500">
                               {d.participants_count} thành viên · {(d.replies ?? []).length} phản hồi
                             </span>
+                            {isAlreadyPublishedInGroup && (
+                              <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                Đã đăng vào Group
+                              </span>
+                            )}
                           </div>
                           <h4 className="text-sm font-semibold text-slate-900 line-clamp-2">{d.title}</h4>
                           <p className="text-xs text-slate-600 line-clamp-2">{d.body}</p>
@@ -4380,14 +4957,26 @@ export default function CommunityGrowthHub({
 
                         <div className="space-y-2 pt-2 border-t border-slate-100">
                           <div className="grid grid-cols-2 gap-1.5">
-                            <button
-                              type="button"
-                              disabled={!canEdit || !!busyAction}
-                              onClick={() => handlePostGroupViaBot(d.title, d.body, d.discussion_prompt, d.image_url || undefined)}
-                              className="rounded-lg bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 text-center"
-                            >
-                              {busyAction === d.title ? "Đang đăng..." : "Đăng vào Group"}
-                            </button>
+                            {isAlreadyPublishedInGroup ? (
+                              <a
+                                href={existingGroupUrl || hub.group.group_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Chủ đề này đã đăng vào Group hiện tại (khoá nút đăng lại để tránh trùng nội dung/khác ảnh)"
+                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 text-center hover:bg-emerald-100"
+                              >
+                                ✅ Đã đăng Group
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!canEdit || !!busyAction}
+                                onClick={() => handlePostGroupViaBot(d.title, d.body, d.discussion_prompt, d.image_url || undefined)}
+                                className="rounded-lg bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 text-center"
+                              >
+                                {busyAction === d.title ? "Đang đăng..." : "Đăng vào Group"}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleCopyAndOpenGroup(d.title, d.body, d.discussion_prompt)}
@@ -4414,7 +5003,8 @@ export default function CommunityGrowthHub({
                         </div>
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 

@@ -1546,5 +1546,98 @@ describe('CommunityHubService (Group-first publishing & honest state separation)
     ).toBe('https://www.facebook.com/groups/2204215513811022');
     expect(resolveDefaultFacebookGroupUrl()).toBe('https://www.facebook.com/groups/2204215513811022');
   });
+
+  it('ensureGroupChannel creates separate facebook_group channels per distinct group_url', async () => {
+    const insertedChannels: unknown[][] = [];
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes("FROM channels WHERE workspace_id = $1 AND platform_name = 'facebook_group'")) {
+        return {
+          rows: [
+            {
+              id: GROUP_CHANNEL_ID,
+              channel_identifier: 'https://www.facebook.com/groups/1134282109069209',
+              display_name: 'Group 1',
+            },
+          ],
+        };
+      }
+      if (sql.includes("INSERT INTO channels") && sql.includes("'facebook_group'")) {
+        insertedChannels.push(params ?? []);
+        return { rows: [{ id: 'ch-group-2' }] };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const service = new CommunityHubService({ query } as unknown as Pool);
+    const ch1 = await service.ensureGroupChannel(
+      WORKSPACE_ID,
+      'https://www.facebook.com/groups/1134282109069209',
+      'Group 1',
+    );
+    const ch2 = await service.ensureGroupChannel(
+      WORKSPACE_ID,
+      'https://www.facebook.com/groups/2204215513811022',
+      'Group 2',
+    );
+
+    expect(ch1).toBe(GROUP_CHANNEL_ID);
+    expect(ch2).toBe('ch-group-2');
+    expect(insertedChannels.length).toBe(1);
+    expect(insertedChannels[0]?.[2]).toBe('https://www.facebook.com/groups/2204215513811022');
+  });
+
+  it('postToGroupViaBot blocks duplicate group posts when the same topic was already published to that group', async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM integration_connections')) {
+        return { rows: [{ account_ref: '1381196421750749', display_name: 'Dịch vụ hỗ trợ du lịch' }] };
+      }
+      if (sql.includes('SELECT * FROM community_hub_settings')) {
+        return {
+          rows: [
+            {
+              community_name: 'Cộng đồng Du lịch & Sống tại Đà Nẵng – Việt Nam',
+              group_url: 'https://www.facebook.com/groups/2204215513811022',
+              publish_target: 'group',
+              page_name: 'Dịch vụ hỗ trợ du lịch',
+              page_url: 'https://www.facebook.com/profile.php?id=61596152213281',
+              positioning: 'Cộng đồng',
+              group_member_count: 2,
+              week1_target: 10,
+              week2_target: 20,
+              week3_target: 35,
+              week4_target: 50,
+              updated_at: new Date(),
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM community_group_posts') && sql.includes("status = 'published'")) {
+        return {
+          rows: [
+            {
+              post_title: 'Vietnam E-Visa Processing Time: When to Apply',
+              source_id: SOURCE_ID,
+              group_url: 'https://www.facebook.com/groups/2204215513811022',
+              facebook_post_url: 'https://www.facebook.com/groups/2204215513811022/posts/12345',
+              published_at: new Date('2026-12-01T08:43:39.000Z'),
+            },
+          ],
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const service = new CommunityHubService({ query, connect: vi.fn() } as unknown as Pool);
+    const res = await service.postToGroupViaBot(WORKSPACE_ID, {
+      title: 'Vietnam E-Visa Processing Time: When to Apply',
+      body: 'Body text',
+      discussion_prompt: 'Prompt',
+      image_url: 'https://images.unsplash.com/photo-1521737604893-d14cc237f11d',
+    });
+
+    expect(res.success).toBe(false);
+    expect(res.errorCode).toBe('DUPLICATE_GROUP_POST');
+    expect(res.postUrl).toBe('https://www.facebook.com/groups/2204215513811022/posts/12345');
+  });
 });
 
