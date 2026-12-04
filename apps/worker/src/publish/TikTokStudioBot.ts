@@ -251,10 +251,12 @@ export class TikTokStudioBot {
     const context = await this.createContext(browser, !options.fresh);
     try {
       const page = await context.newPage();
+      await page.bringToFront().catch(() => {});
       await page.goto(`https://www.tiktok.com/login?redirect_url=${encodeURIComponent(TIKTOK_STUDIO_URL)}`, {
         waitUntil: 'domcontentloaded',
         timeout: 45_000,
       });
+      await page.bringToFront().catch(() => {});
 
       const started = Date.now();
       let loggedIn = false;
