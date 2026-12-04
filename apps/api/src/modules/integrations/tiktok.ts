@@ -46,6 +46,8 @@ export interface TikTokVideoRow {
   hashtags: string[];
   source_artifact_id: string | null;
   video_source_type: "file_upload" | "url";
+  file_name?: string | null;
+  has_local_file?: boolean;
   file_size_bytes: number | null;
   media_url: string | null;
   privacy_level: string;
@@ -759,11 +761,208 @@ export function buildTikTokCaptionFromArtifact(artifact: {
   return { title, caption, hashtags };
 }
 
+export interface TikTokLibraryFile {
+  filename: string;
+  size_bytes: number;
+  modified_at: string;
+  origin: "auto_render" | "carousel" | "manual_upload";
+  stream_path: string;
+  linked_video_id: string | null;
+  linked_title: string | null;
+  linked_caption: string | null;
+  linked_status: string | null;
+  linked_publish_id: string | null;
+}
+
+export function sanitizeTikTokLibraryFilename(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed || trimmed.includes("..") || trimmed.includes("/") || trimmed.includes("\\")) {
+    throw new AppError(422, "INVALID_LIBRARY_FILENAME", "Tên file video trong kho lưu trữ không hợp lệ.");
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.(mp4|mov)$/i.test(trimmed)) {
+    throw new AppError(422, "INVALID_LIBRARY_FILENAME", "Chỉ hỗ trợ tên file .mp4 hoặc .mov hợp lệ trong kho.");
+  }
+  return trimmed;
+}
+
+export function resolveTikTokLibraryFilePath(workspaceId: string, rawFilename: string): string {
+  const filename = sanitizeTikTokLibraryFilename(rawFilename);
+  const wsDir = path.resolve(resolveTikTokUploadRoot(), workspaceId);
+  const fullPath = path.resolve(wsDir, filename);
+  const rel = path.relative(wsDir, fullPath);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new AppError(422, "INVALID_LIBRARY_FILENAME", "Đường dẫn file không thuộc kho lưu trữ workspace này.");
+  }
+  return fullPath;
+}
+
+export function signTikTokLibraryStreamParams(workspaceId: string, filename: string, ttlMs = 2 * 60 * 60 * 1000): {
+  exp: number;
+  sig: string;
+} {
+  const safeName = sanitizeTikTokLibraryFilename(filename);
+  const exp = Date.now() + ttlMs;
+  const sig = crypto
+    .createHmac("sha256", stateSigningSecret())
+    .update(`${workspaceId}:${safeName}:${exp}`)
+    .digest("base64url");
+  return { exp, sig };
+}
+
+export function verifyTikTokLibraryStreamParams(
+  workspaceId: string,
+  filename: string,
+  expRaw: string | null,
+  sigRaw: string | null,
+): boolean {
+  if (!expRaw || !sigRaw) return false;
+  const exp = Number(expRaw);
+  if (!Number.isFinite(exp) || Date.now() > exp) return false;
+  let safeName: string;
+  try {
+    safeName = sanitizeTikTokLibraryFilename(filename);
+  } catch {
+    return false;
+  }
+  const expected = crypto
+    .createHmac("sha256", stateSigningSecret())
+    .update(`${workspaceId}:${safeName}:${exp}`)
+    .digest("base64url");
+  const a = Buffer.from(sigRaw);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export async function listTikTokLibraryFiles(workspaceId: string): Promise<TikTokLibraryFile[]> {
+  const wsDir = path.resolve(resolveTikTokUploadRoot(), workspaceId);
+  if (!fs.existsSync(wsDir)) return [];
+
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(wsDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const fileRows: Array<{ filename: string; size_bytes: number; modified_at: string; origin: TikTokLibraryFile["origin"] }> = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const ext = path.extname(entry.name).toLowerCase();
+    if (ext !== ".mp4" && ext !== ".mov") continue;
+    try {
+      const stat = fs.statSync(path.join(wsDir, entry.name));
+      if (stat.size <= 0) continue;
+      const lower = entry.name.toLowerCase();
+      const origin: TikTokLibraryFile["origin"] = lower.startsWith("auto-")
+        ? "auto_render"
+        : lower.startsWith("carousel-")
+          ? "carousel"
+          : "manual_upload";
+      fileRows.push({
+        filename: entry.name,
+        size_bytes: stat.size,
+        modified_at: stat.mtime.toISOString(),
+        origin,
+      });
+    } catch {
+      // Skip unreadable files
+    }
+  }
+
+  fileRows.sort((a, b) => new Date(b.modified_at).getTime() - new Date(a.modified_at).getTime());
+
+  const byFileName = new Map<
+    string,
+    { id: string; title: string; caption: string; status: string; tiktok_publish_id: string | null }
+  >();
+  try {
+    const dbRes = await query<{
+      id: string;
+      title: string;
+      caption: string;
+      status: string;
+      file_path: string | null;
+      tiktok_publish_id: string | null;
+    }>(
+      `SELECT id, title, caption, status, file_path, tiktok_publish_id
+       FROM tiktok_videos
+       WHERE workspace_id = $1 AND file_path IS NOT NULL
+       ORDER BY updated_at DESC`,
+      [workspaceId],
+    );
+    for (const row of dbRes.rows) {
+      if (!row.file_path) continue;
+      const base = path.basename(row.file_path).toLowerCase();
+      if (!byFileName.has(base)) {
+        byFileName.set(base, {
+          id: row.id,
+          title: row.title,
+          caption: row.caption,
+          status: row.status,
+          tiktok_publish_id: row.tiktok_publish_id,
+        });
+      }
+    }
+  } catch (offlineErr: unknown) {
+    if (!canServeOfflineDemo(offlineErr)) throw offlineErr;
+  }
+
+  return fileRows.map((f) => {
+    const linked = byFileName.get(f.filename.toLowerCase()) ?? null;
+    const { exp, sig } = signTikTokLibraryStreamParams(workspaceId, f.filename);
+    return {
+      filename: f.filename,
+      size_bytes: f.size_bytes,
+      modified_at: f.modified_at,
+      origin: f.origin,
+      stream_path: `/workspaces/${encodeURIComponent(workspaceId)}/tiktok/library/${encodeURIComponent(f.filename)}?exp=${exp}&sig=${encodeURIComponent(sig)}`,
+      linked_video_id: linked?.id ?? null,
+      linked_title: linked?.title ?? null,
+      linked_caption: linked?.caption ?? null,
+      linked_status: linked?.status ?? null,
+      linked_publish_id: linked?.tiktok_publish_id ?? null,
+    };
+  });
+}
+
+export async function deleteTikTokLibraryFile(
+  workspaceId: string,
+  rawFilename: string,
+): Promise<{ deleted: true; filename: string }> {
+  const filename = sanitizeTikTokLibraryFilename(rawFilename);
+  const fullPath = resolveTikTokLibraryFilePath(workspaceId, filename);
+  if (!fs.existsSync(fullPath)) {
+    throw new AppError(404, "LIBRARY_FILE_NOT_FOUND", "Không tìm thấy file video trong kho lưu trữ.");
+  }
+
+  const publishingCheck = await query<{ id: string }>(
+    `SELECT id FROM tiktok_videos
+     WHERE workspace_id = $1 AND status = 'publishing' AND file_path IS NOT NULL
+       AND lower(file_path) LIKE $2
+     LIMIT 1`,
+    [workspaceId, `%${filename.toLowerCase()}`],
+  );
+  if (publishingCheck.rows.length > 0) {
+    throw new AppError(409, "VIDEO_PUBLISHING_IN_PROGRESS", "Video này đang được tải lên TikTok, không thể xóa lúc này.");
+  }
+
+  fs.unlinkSync(fullPath);
+
+  await query(
+    `UPDATE tiktok_videos
+     SET file_path = NULL, file_size_bytes = NULL, updated_at = NOW()
+     WHERE workspace_id = $1 AND file_path IS NOT NULL AND lower(file_path) LIKE $2`,
+    [workspaceId, `%${filename.toLowerCase()}`],
+  );
+
+  return { deleted: true, filename };
+}
+
 export async function listTikTokVideos(workspaceId: string): Promise<TikTokVideoRow[]> {
   try {
-    const res = await query<TikTokVideoRow>(
+    const res = await query<TikTokVideoRow & { file_path?: string | null }>(
       `SELECT tv.id, tv.workspace_id, tv.title, tv.caption, tv.hashtags, tv.source_artifact_id,
-              tv.video_source_type, tv.file_size_bytes, tv.media_url, tv.privacy_level, tv.is_aigc,
+              tv.video_source_type, tv.file_path, tv.file_size_bytes, tv.media_url, tv.privacy_level, tv.is_aigc,
               tv.status, tv.artifact_id, tv.publishing_job_id, tv.tiktok_publish_id, tv.error_message,
               tv.created_by, tv.created_at, tv.updated_at,
               pj.status AS job_status, pj.scheduled_for AS job_scheduled_for,
@@ -773,10 +972,26 @@ export async function listTikTokVideos(workspaceId: string): Promise<TikTokVideo
        LEFT JOIN publishing_jobs pj ON pj.id = tv.publishing_job_id AND pj.workspace_id = tv.workspace_id
        WHERE tv.workspace_id = $1
        ORDER BY tv.created_at DESC
-       LIMIT 50`,
+       LIMIT 100`,
       [workspaceId],
     );
-    return res.rows;
+    const wsDir = path.resolve(resolveTikTokUploadRoot(), workspaceId);
+    return res.rows.map((row) => {
+      const rawPath = row.file_path;
+      let fileName: string | null = null;
+      let hasLocalFile = false;
+      if (rawPath) {
+        const base = path.basename(rawPath);
+        fileName = base;
+        hasLocalFile = fs.existsSync(rawPath) || fs.existsSync(path.join(wsDir, base));
+      }
+      const { file_path: _omit, ...cleanRow } = row;
+      return {
+        ...cleanRow,
+        file_name: fileName,
+        has_local_file: hasLocalFile,
+      };
+    });
   } catch (offlineErr: unknown) {
     if (!canServeOfflineDemo(offlineErr)) throw offlineErr;
     return [];
@@ -791,9 +1006,10 @@ export async function createOptionBTikTokVideo(input: {
   caption?: string | null;
   hashtags?: string[];
   sourceArtifactId?: string | null;
-  videoSourceType: "file_upload" | "url";
+  videoSourceType: "file_upload" | "url" | "library";
   fileBuffer?: Buffer;
   fileName?: string;
+  libraryFilename?: string | null;
   mediaUrl?: string | null;
   privacyLevel?: string | null;
   isAigc?: boolean;
@@ -811,9 +1027,26 @@ export async function createOptionBTikTokVideo(input: {
 
   let validatedMediaUrl: string | null = null;
   let savedFilePath: string | null = null;
+  let createdNewUploadFile = false;
   let fileSizeBytes: number | null = null;
+  const dbVideoSourceType: "file_upload" | "url" =
+    input.videoSourceType === "url" ? "url" : "file_upload";
 
-  if (input.videoSourceType === "file_upload") {
+  if (input.videoSourceType === "library") {
+    if (!input.libraryFilename) {
+      throw new AppError(422, "LIBRARY_FILE_REQUIRED", "Vui lòng chọn 1 video từ kho lưu trữ.");
+    }
+    const resolvedLibPath = resolveTikTokLibraryFilePath(input.workspaceId, input.libraryFilename);
+    if (!fs.existsSync(resolvedLibPath)) {
+      throw new AppError(404, "LIBRARY_FILE_NOT_FOUND", "Video đã chọn không còn tồn tại trong kho lưu trữ.");
+    }
+    const stat = fs.statSync(resolvedLibPath);
+    if (stat.size <= 0) {
+      throw new AppError(422, "EMPTY_VIDEO_FILE", "File video trong kho bị rỗng.");
+    }
+    savedFilePath = resolvedLibPath;
+    fileSizeBytes = stat.size;
+  } else if (input.videoSourceType === "file_upload") {
     if (!input.fileBuffer) {
       throw new AppError(422, "VIDEO_FILE_REQUIRED", "Vui lòng chọn file video .mp4 để tải lên.");
     }
@@ -877,6 +1110,7 @@ export async function createOptionBTikTokVideo(input: {
     const fileId = crypto.randomUUID();
     savedFilePath = path.join(uploadDir, `${fileId}${safeExt}`);
     fs.writeFileSync(savedFilePath, input.fileBuffer);
+    createdNewUploadFile = true;
   }
 
   try {
@@ -892,7 +1126,7 @@ export async function createOptionBTikTokVideo(input: {
           caption: cleanCaption,
           hashtags,
           media_type: "video",
-          video_source_type: input.videoSourceType,
+          video_source_type: dbVideoSourceType,
           privacy_level: privacyLevel,
           is_aigc: isAigc,
         };
@@ -977,7 +1211,7 @@ export async function createOptionBTikTokVideo(input: {
             cleanCaption,
             hashtags,
             input.sourceArtifactId ?? null,
-            input.videoSourceType,
+            dbVideoSourceType,
             savedFilePath,
             fileSizeBytes,
             validatedMediaUrl,
@@ -1075,7 +1309,7 @@ export async function createOptionBTikTokVideo(input: {
           cleanCaption,
           hashtags,
           input.sourceArtifactId ?? null,
-          input.videoSourceType,
+          dbVideoSourceType,
           savedFilePath,
           fileSizeBytes,
           validatedMediaUrl,
@@ -1087,7 +1321,7 @@ export async function createOptionBTikTokVideo(input: {
       return { video: draftInsert.rows[0], job_id: null };
     });
   } catch (err) {
-    if (savedFilePath && fs.existsSync(savedFilePath)) {
+    if (createdNewUploadFile && savedFilePath && fs.existsSync(savedFilePath)) {
       try {
         fs.unlinkSync(savedFilePath);
       } catch {
@@ -1113,19 +1347,33 @@ function resolveExistingTikTokVideoPath(storedPath: string | null | undefined, w
   return null;
 }
 
-export async function publishOrRetryTikTokVideo(input: {
+export async function publishTikTokVideoNow(input: {
   workspaceId: string;
   videoId: string;
   actorUserId: string;
   actorRole: Role;
-}): Promise<{ video: TikTokVideoRow; job_id: string }> {
+  libraryFilename?: string | null;
+  privacyLevel?: string | null;
+}): Promise<{ video: TikTokVideoRow; job_id: string; queued_now: true }> {
   const connection = await getTikTokConnectionSummary(input.workspaceId);
   if (!connection.connected) {
     throw new AppError(
       409,
       "TIKTOK_ACCOUNT_NOT_CONNECTED",
-      "Chưa kết nối tài khoản TikTok (OAuth hoặc TikTok Studio trình duyệt). Hãy kết nối trước khi đăng.",
+      "Chưa kết nối tài khoản TikTok (OAuth hoặc TikTok Studio trình duyệt). Hãy kết nối trước khi đăng ngay.",
     );
+  }
+
+  let attachedFilePath: string | null = null;
+  let attachedFileSize: number | null = null;
+  if (input.libraryFilename) {
+    const resolved = resolveTikTokLibraryFilePath(input.workspaceId, input.libraryFilename);
+    if (!fs.existsSync(resolved)) {
+      throw new AppError(404, "LIBRARY_FILE_NOT_FOUND", "File video đã chọn không tồn tại trong kho lưu trữ.");
+    }
+    const stat = fs.statSync(resolved);
+    attachedFilePath = resolved;
+    attachedFileSize = stat.size;
   }
 
   return withTransaction(async (client) => {
@@ -1138,32 +1386,34 @@ export async function publishOrRetryTikTokVideo(input: {
        FOR UPDATE`,
       [input.workspaceId, input.videoId],
     );
-    const row = vidRes.rows[0];
-    if (!row) {
+    const existing = vidRes.rows[0];
+    if (!existing) {
       throw new AppError(404, "TIKTOK_VIDEO_NOT_FOUND", "Không tìm thấy video TikTok trong workspace này.");
     }
-    if (row.status === "published") {
-      throw new AppError(409, "TIKTOK_ALREADY_PUBLISHED", "Video này đã được đăng lên TikTok trước đó.");
-    }
-    if (row.status === "publishing") {
-      throw new AppError(409, "TIKTOK_ALREADY_PUBLISHING", "Video này đang được worker xử lý đăng lên TikTok.");
+    if (existing.status === "publishing") {
+      throw new AppError(409, "VIDEO_ALREADY_PUBLISHING", "Video này đang trong quá trình đăng lên TikTok.");
     }
 
-    let verifiedFilePath = row.file_path;
-    if (row.video_source_type === "file_upload") {
-      verifiedFilePath = resolveExistingTikTokVideoPath(row.file_path, input.workspaceId);
-      if (!verifiedFilePath) {
+    let resolvedExistingFile = existing.file_path;
+    if (!attachedFilePath && existing.video_source_type === "file_upload" && existing.file_path) {
+      resolvedExistingFile = resolveExistingTikTokVideoPath(existing.file_path, input.workspaceId);
+      if (!resolvedExistingFile && !existing.media_url) {
         throw new AppError(
           422,
           "TIKTOK_MEDIA_FILE_MISSING",
-          "Không tìm thấy file video .mp4 trên đĩa để đăng lại. Vui lòng tải lên lại file video.",
+          "Không tìm thấy file video .mp4 trên đĩa để đăng lại. Vui lòng chọn file từ kho hoặc tải lên lại.",
         );
       }
-    } else if (!row.media_url) {
+    } else if (!attachedFilePath && existing.video_source_type === "url" && !existing.media_url) {
       throw new AppError(422, "MEDIA_URL_REQUIRED", "Video không có URL hoặc file hợp lệ.");
     }
 
-    const privacyLevel = validatePrivacyLevel(row.privacy_level || connection.sandbox_privacy_default);
+    const nextPrivacy = input.privacyLevel
+      ? validatePrivacyLevel(input.privacyLevel)
+      : validatePrivacyLevel(existing.privacy_level || connection.sandbox_privacy_default);
+    const finalFilePath = attachedFilePath ?? resolvedExistingFile;
+    const finalFileSize = attachedFileSize ?? existing.file_size_bytes;
+    const nowIso = new Date().toISOString();
 
     const channelRes = await client.query<{ id: string }>(
       `SELECT id FROM channels WHERE workspace_id = $1 AND platform_name = 'tiktok' ORDER BY created_at ASC LIMIT 1`,
@@ -1180,42 +1430,48 @@ export async function publishOrRetryTikTokVideo(input: {
       channelId = chInsert.rows[0].id;
     }
 
-    let artifactId = row.artifact_id;
+    let artifactId = existing.artifact_id;
     let approvalId: string | null = null;
     let contentId: string | null = null;
 
     if (!artifactId) {
       const artifactResult: Record<string, unknown> = {
-        title: row.title,
-        caption: row.caption,
-        hashtags: row.hashtags ?? [],
+        title: existing.title,
+        caption: existing.caption,
+        hashtags: existing.hashtags ?? [],
         media_type: "video",
-        video_source_type: row.video_source_type,
-        privacy_level: privacyLevel,
-        is_aigc: row.is_aigc,
+        video_source_type: existing.video_source_type,
+        privacy_level: nextPrivacy,
+        is_aigc: existing.is_aigc,
       };
-      if (row.source_artifact_id) artifactResult.source_artifact_id = row.source_artifact_id;
-      if (row.media_url) artifactResult.media_url = row.media_url;
-      if (verifiedFilePath) artifactResult.video_filename = path.basename(verifiedFilePath);
+      if (existing.source_artifact_id) artifactResult.source_artifact_id = existing.source_artifact_id;
+      if (existing.media_url) artifactResult.media_url = existing.media_url;
+      if (finalFilePath) artifactResult.video_filename = path.basename(finalFilePath);
 
-      const artifactEvidence: Array<Record<string, unknown>> = row.source_artifact_id
-        ? [{ type: "source_artifact", artifact_id: row.source_artifact_id }]
+      const artifactEvidence: Array<Record<string, unknown>> = existing.source_artifact_id
+        ? [{ type: "source_artifact", artifact_id: existing.source_artifact_id }]
         : [];
       const contentHash = sha256Hex(canonicalJson({ result: artifactResult, evidence: artifactEvidence }));
       const artifactPayload: Record<string, unknown> = {
         result: artifactResult,
-        document_markdown: row.caption,
+        document_markdown: existing.caption,
         media_type: "video",
-        is_ai_generated: row.is_aigc,
+        is_ai_generated: existing.is_aigc,
       };
-      if (row.media_url) artifactPayload.media_url = row.media_url;
+      if (existing.media_url) artifactPayload.media_url = existing.media_url;
 
       const artRes = await client.query<{ id: string }>(
         `INSERT INTO content_artifacts
            (workspace_id, task_id, version, content_hash, role, operation, artifact_type, title, storage, payload, evidence)
          VALUES ($1, NULL, 1, $2, 'content', 'tiktok.video_upload', 'tiktok_video', $3, 'postgres_ledger', $4, $5)
          RETURNING id`,
-        [input.workspaceId, contentHash, row.title, JSON.stringify(artifactPayload), JSON.stringify(artifactEvidence)],
+        [
+          input.workspaceId,
+          contentHash,
+          existing.title,
+          JSON.stringify(artifactPayload),
+          JSON.stringify(artifactEvidence),
+        ],
       );
       artifactId = artRes.rows[0].id;
 
@@ -1223,7 +1479,7 @@ export async function publishOrRetryTikTokVideo(input: {
       const appRes = await client.query<{ id: string }>(
         `INSERT INTO approvals
            (workspace_id, target_type, target_id, target_version, target_hash, status, decision, actor_id, actor_role, review_note)
-         VALUES ($1, 'artifact', $2, 1, $3, 'approved', 'approve', $4, $5, 'Approved via TikTok Studio publish trigger')
+         VALUES ($1, 'artifact', $2, 1, $3, 'approved', 'approve', $4, $5, 'Approved via TikTok Publish Now')
          RETURNING id`,
         [input.workspaceId, artifactId, contentHash, input.actorUserId, approverRole],
       );
@@ -1234,7 +1490,7 @@ export async function publishOrRetryTikTokVideo(input: {
            (workspace_id, title, body_markdown, type, status, created_by, approved_by, current_version, content_hash, artifact_id)
          VALUES ($1, $2, $3, 'tiktok_video', 'approved', 'human', $4, 1, $5, $6)
          RETURNING id`,
-        [input.workspaceId, row.title, row.caption, input.actorUserId, contentHash, artifactId],
+        [input.workspaceId, existing.title, existing.caption, input.actorUserId, contentHash, artifactId],
       );
       contentId = contentRes.rows[0].id;
     } else {
@@ -1245,19 +1501,27 @@ export async function publishOrRetryTikTokVideo(input: {
       approvalId = existingApp.rows[0]?.id ?? null;
     }
 
-    let jobId = row.publishing_job_id;
+    let jobId = existing.publishing_job_id;
     if (jobId) {
-      await client.query(
+      const jobUpd = await client.query(
         `UPDATE publishing_jobs
-            SET scheduled_for = NOW(),
-                status = 'scheduled',
-                error_message = NULL,
-                media_path = COALESCE($3, media_path),
-                media_url = COALESCE($4, media_url)
-          WHERE id = $1 AND workspace_id = $2`,
-        [jobId, input.workspaceId, verifiedFilePath, row.media_url],
+         SET status = 'scheduled',
+             scheduled_for = $3,
+             published_at = NULL,
+             external_post_id = NULL,
+             error_message = NULL,
+             mode = 'live',
+             media_path = COALESCE($4, media_path),
+             media_url = COALESCE($5, media_url)
+         WHERE id = $1 AND workspace_id = $2`,
+        [jobId, input.workspaceId, nowIso, finalFilePath, existing.media_url],
       );
-    } else {
+      if ((jobUpd.rowCount ?? 0) === 0) {
+        jobId = null;
+      }
+    }
+
+    if (!jobId) {
       if (!contentId) {
         const cRes = await client.query<{ id: string }>(
           `SELECT id FROM contents WHERE workspace_id = $1 AND artifact_id = $2 ORDER BY created_at DESC LIMIT 1`,
@@ -1266,33 +1530,35 @@ export async function publishOrRetryTikTokVideo(input: {
         contentId = cRes.rows[0]?.id ?? null;
       }
       if (!contentId) {
-        const hashFallback = sha256Hex(canonicalJson({ title: row.title, caption: row.caption }));
+        const hashFallback = sha256Hex(canonicalJson({ title: existing.title, caption: existing.caption }));
         const cIns = await client.query<{ id: string }>(
           `INSERT INTO contents
              (workspace_id, title, body_markdown, type, status, created_by, approved_by, current_version, content_hash, artifact_id)
            VALUES ($1, $2, $3, 'tiktok_video', 'approved', 'human', $4, 1, $5, $6)
            RETURNING id`,
-          [input.workspaceId, row.title, row.caption, input.actorUserId, hashFallback, artifactId],
+          [input.workspaceId, existing.title, existing.caption, input.actorUserId, hashFallback, artifactId],
         );
         contentId = cIns.rows[0].id;
       }
+
       const jobInsert = await client.query<{ id: string }>(
         `INSERT INTO publishing_jobs
            (content_id, channel_id, scheduled_for, status, workspace_id, artifact_id, approval_id,
             mode, created_by, media_url, media_path, media_type, custom_caption, tiktok_video_id)
-         VALUES ($1, $2, NOW(), 'scheduled', $3, $4, $5, 'live', $6, $7, $8, 'video', $9, $10)
+         VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, 'live', $7, $8, $9, 'video', $10, $11)
          RETURNING id`,
         [
           contentId,
           channelId,
+          nowIso,
           input.workspaceId,
           artifactId,
           approvalId,
           input.actorUserId,
-          row.media_url,
-          verifiedFilePath,
-          row.caption,
-          row.id,
+          existing.media_url,
+          finalFilePath,
+          existing.caption,
+          existing.id,
         ],
       );
       jobId = jobInsert.rows[0].id;
@@ -1300,14 +1566,17 @@ export async function publishOrRetryTikTokVideo(input: {
 
     await client.query(
       `UPDATE tiktok_videos
-          SET status = 'scheduled',
-              error_message = NULL,
-              artifact_id = COALESCE(artifact_id, $2),
-              publishing_job_id = $3,
-              file_path = COALESCE($4, file_path),
-              updated_at = NOW()
-        WHERE id = $1`,
-      [row.id, artifactId, jobId, verifiedFilePath],
+       SET status = 'scheduled',
+           privacy_level = $2,
+           file_path = COALESCE($3, file_path),
+           file_size_bytes = COALESCE($4, file_size_bytes),
+           artifact_id = COALESCE(artifact_id, $5),
+           publishing_job_id = $6,
+           tiktok_publish_id = NULL,
+           error_message = NULL,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [existing.id, nextPrivacy, finalFilePath, finalFileSize, artifactId, jobId],
     );
 
     await client.query(
@@ -1327,29 +1596,53 @@ export async function publishOrRetryTikTokVideo(input: {
           approval_id: approvalId,
           channel_id: channelId,
           mode: "live",
-          tiktok_video_id: row.id,
+          tiktok_video_id: existing.id,
         }),
       ],
     );
 
     await client.query(
       `INSERT INTO audit_events (workspace_id, actor_id, action, entity_type, entity_id, details)
-       VALUES ($1, $2, 'tiktok.video_publish_queued', 'publishing_job', $3, $4)`,
+       VALUES ($1, $2, 'tiktok.video_publish_now', 'publishing_job', $3, $4)`,
       [
         input.workspaceId,
         input.actorUserId,
         jobId,
-        JSON.stringify({ tiktok_video_id: row.id, previous_status: row.status }),
+        JSON.stringify({
+          tiktok_video_id: existing.id,
+          previous_status: existing.status,
+          library_filename: input.libraryFilename ?? null,
+          privacy_level: nextPrivacy,
+        }),
       ],
     );
 
     const updated = await client.query<TikTokVideoRow>(
-      `SELECT id, workspace_id, title, caption, hashtags, source_artifact_id, video_source_type,
-              file_size_bytes, media_url, privacy_level, is_aigc, status, artifact_id,
-              publishing_job_id, tiktok_publish_id, error_message, created_by, created_at, updated_at
-       FROM tiktok_videos WHERE id = $1`,
-      [row.id],
+      `SELECT tv.id, tv.workspace_id, tv.title, tv.caption, tv.hashtags, tv.source_artifact_id,
+              tv.video_source_type, tv.file_size_bytes, tv.media_url, tv.privacy_level, tv.is_aigc,
+              tv.status, tv.artifact_id, tv.publishing_job_id, tv.tiktok_publish_id, tv.error_message,
+              tv.created_by, tv.created_at, tv.updated_at,
+              pj.status AS job_status, pj.scheduled_for AS job_scheduled_for,
+              pj.published_at AS job_published_at, pj.external_post_id AS job_external_post_id,
+              pj.error_message AS job_error_message
+       FROM tiktok_videos tv
+       LEFT JOIN publishing_jobs pj ON pj.id = tv.publishing_job_id AND pj.workspace_id = tv.workspace_id
+       WHERE tv.id = $1`,
+      [existing.id],
     );
-    return { video: updated.rows[0], job_id: jobId };
+
+    return { video: updated.rows[0], job_id: jobId, queued_now: true };
   });
+}
+
+export async function publishOrRetryTikTokVideo(input: {
+  workspaceId: string;
+  videoId: string;
+  actorUserId: string;
+  actorRole: Role;
+  libraryFilename?: string | null;
+  privacyLevel?: string | null;
+}): Promise<{ video: TikTokVideoRow; job_id: string }> {
+  const result = await publishTikTokVideoNow(input);
+  return { video: result.video, job_id: result.job_id };
 }

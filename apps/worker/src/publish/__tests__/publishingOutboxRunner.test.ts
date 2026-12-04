@@ -1,6 +1,7 @@
 import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
 import { PublishingOutboxRunner } from '../PublishingOutboxRunner';
+import { FacebookGroupBot } from '../FacebookGroupBot';
 import { CmsPublisher, type CmsPublishRequest, type CmsPublishResult } from '../CmsPublisher';
 import { computeSha256Hex } from '../gateway_recheck';
 
@@ -884,5 +885,78 @@ describe('CM-27: PublishingOutboxRunner (PgBoss) & TC-15', () => {
     assert.equal(outcome, 'published');
     assert.equal(capturedLinkUrl, 'https://www.facebook.com/groups/2204215513811022');
     assert.equal(capturedBody, 'Mời tham gia: https://www.facebook.com/groups/2204215513811022');
+  });
+
+  it('14. Không bao giờ gắn tiêu đề rác "content" vào bài đăng Facebook Group', async () => {
+    const built = FacebookGroupBot.buildPostText({
+      title: 'content',
+      body: 'Planning a trip to Vietnam? Staying connected is easier than ever with an eSIM!',
+    });
+    assert.equal(built.includes('[CẨM NANG CỘNG ĐỒNG] content'), false);
+    assert.equal(built.startsWith('Planning a trip to Vietnam?'), true);
+
+    let capturedTitle = '';
+    const mockGroupPublisher: CmsPublisher = {
+      channel: 'FacebookGroup',
+      async publish(req: CmsPublishRequest): Promise<CmsPublishResult> {
+        capturedTitle = req.metaTitle ?? '';
+        return {
+          success: true,
+          externalPostId: 'https://www.facebook.com/groups/2204215513811022/posts/888',
+          publishedUrl: 'https://www.facebook.com/groups/2204215513811022/posts/888',
+          publishedAt: new Date(),
+        };
+      },
+      async reconcile(): Promise<CmsPublishResult> {
+        return { success: false };
+      },
+    };
+
+    const result = { facebook: { text: 'An eSIM is a digital SIM for Vietnam travel.' } };
+    const evidence = [{ source_id: 'src_esim_1', quote: 'eSIM guide' }];
+    const mockPool = {
+      query: async (sql: string) => {
+        if (sql.includes('candidate AS')) {
+          return { rows: [{ id: 'evt_gen_1', payload: { job_id: 'job_gen_1' }, retry_count: 1 }] };
+        }
+        if (sql.includes('FROM publishing_jobs j')) {
+          return {
+            rows: [{
+              id: 'job_gen_1',
+              workspace_id: 'ws_1',
+              content_id: 'c_gen_1',
+              approval_id: 'appr_gen_1',
+              scheduled_for: new Date(Date.now() - 1000).toISOString(),
+              status: 'scheduled',
+              mode: 'live',
+              body_markdown: 'An eSIM is a digital SIM for Vietnam travel.',
+              content_title: 'content',
+              artifact_id: 'art_gen_1',
+              artifact_version: 1,
+              artifact_payload: { result },
+              artifact_evidence: evidence,
+              content_hash: computeSha256Hex({ result, evidence }),
+              platform_name: 'facebook_group',
+              channel_identifier: 'https://www.facebook.com/groups/2204215513811022',
+              utm_url: 'https://www.facebook.com/groups/2204215513811022',
+              approval_status: 'approved',
+              external_post_id: null,
+            }],
+          };
+        }
+        if (sql.includes('SELECT title FROM sources')) {
+          return { rows: [{ title: 'eSIM or Local SIM in Vietnam: Which Should You Buy? (tripc.ai)' }] };
+        }
+        return { rows: [] };
+      },
+    };
+
+    const outcome = await new PublishingOutboxRunner(
+      mockPool as any,
+      new Map([['FacebookGroup', mockGroupPublisher]]) as any,
+    ).runOnce();
+
+    assert.equal(outcome, 'published');
+    assert.equal(capturedTitle, 'eSIM or Local SIM in Vietnam: Which Should You Buy?');
   });
 });

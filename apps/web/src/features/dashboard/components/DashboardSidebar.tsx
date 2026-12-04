@@ -291,7 +291,7 @@ export default function DashboardSidebar({
   ];
 
   return (
-    <aside className="w-64 shrink-0 bg-[#1d4ed8] text-white flex flex-col justify-between min-h-screen sticky top-0 h-screen select-none z-30">
+    <aside className="w-64 shrink-0 bg-[#1d4ed8] text-white flex flex-col justify-between sticky top-0 h-screen overflow-y-auto select-none z-30">
       {/* Top Header & Workspace Switcher */}
       <div className="p-4 space-y-4">
         {/* Brand Logo */}

@@ -408,6 +408,9 @@ export class FacebookGroupBot {
 
   static buildPostText(options: GroupPostOptions): string {
     const bodyTrimmed = (options.body || '').trim();
+    const rawTitle = (options.title || '').trim();
+    const isGenericTitle =
+      !rawTitle || ['content', 'seo', 'social_post', 'article', 'post'].includes(rawTitle.toLowerCase());
     const hasCommunityHeader = /\[(CẨM NANG CỘNG ĐỒNG|VIETNAM PLAYBOOK)\]/i.test(bodyTrimmed);
     const hasPromptInBody =
       bodyTrimmed.includes('💬') ||
@@ -415,8 +418,8 @@ export class FacebookGroupBot {
     const hasHashtagInBody = /(^|\s)#[\p{L}\w-]+/u.test(bodyTrimmed);
 
     const parts: string[] = [];
-    if (!hasCommunityHeader) {
-      parts.push(`🇻🇳 [CẨM NANG CỘNG ĐỒNG] ${options.title}`);
+    if (!hasCommunityHeader && !isGenericTitle) {
+      parts.push(`🇻🇳 [CẨM NANG CỘNG ĐỒNG] ${rawTitle}`);
       parts.push('');
     }
     if (bodyTrimmed) {

@@ -47,7 +47,7 @@ function ShellLayout({ activeTab, pageTitle, searchPlaceholder, children }: AppS
 
   return (
     <div className="min-h-screen bg-[#f8fafc] flex w-full font-sans antialiased text-slate-800">
-      <div className="hidden lg:block">{sidebar}</div>
+      <div className="hidden lg:block shrink-0 bg-[#1d4ed8]">{sidebar}</div>
       {/* Điện thoại: menu dạng ngăn kéo, mở bằng nút ☰ */}
       {isMenuOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Menu">

@@ -304,7 +304,7 @@ describe('TikTok comments end-to-end & dual-mode publishing recovery', () => {
       }
       if (sql.includes('FROM channels')) return { rows: [{ id: 'chan-tt-1' }] };
       if (sql.includes('FROM approvals')) return { rows: [{ id: 'appr-1' }] };
-      if (sql.includes('FROM tiktok_videos WHERE id = $1')) {
+      if (sql.includes('FROM tiktok_videos WHERE id = $1') || sql.includes('FROM tiktok_videos tv')) {
         return {
           rows: [{ id: 'vid-retry-1', workspace_id: WORKSPACE_ID, status: 'scheduled', publishing_job_id: 'job-existing-1' }],
         };
