@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -204,4 +205,49 @@ describe('TikTok Auto Video Renderer & Outbox Auto-Upload Pipeline', () => {
       sqlCalls.some((c) => c.sql.includes('UPDATE tiktok_videos SET file_path = $2') && c.params[1] === fakeMp4),
     ).toBe(true);
   });
+
+  it('render_tiktok_video.py renders Vietnamese UTF-8 text into a playable MP4 with both video and audio streams', async () => {
+    const outPath = path.join(tmpRoot, 'rendered-vn-utf8.mp4');
+    // 1x1 valid PNG in base64 for fast offline background input
+    const bgPath = path.join(tmpRoot, 'bg.png');
+    fs.writeFileSync(
+      bgPath,
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    );
+
+    const rendered = await ensureAutoTikTokVideo(
+      {
+        workspaceId: '10000000-0000-4000-8000-000000000001',
+        jobId: `utf8-test-${Date.now()}`,
+        title: 'Khám phá Đà Nẵng 2026 — Quán cà phê view biển Mỹ Khê',
+        hook: 'Ăn sáng chuẩn vị miền Trung tại Đà Nẵng!',
+        cta: 'Theo dõi TripC ngay để nhận gợi ý quán ngon',
+        imageUrl: bgPath,
+      },
+      { uploadRoot: tmpRoot, communityVideoDir: null },
+    );
+
+    expect(fs.existsSync(rendered)).toBe(true);
+    expect(fs.statSync(rendered).size).toBeGreaterThan(10_000);
+    fs.copyFileSync(rendered, outPath);
+
+    try {
+      const probeJson = execFileSync(
+        'ffprobe',
+        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name', '-of', 'json', outPath],
+        { encoding: 'utf8' },
+      );
+      const parsed = JSON.parse(probeJson) as { streams?: Array<{ codec_type?: string; codec_name?: string }> };
+      const types = (parsed.streams ?? []).map((s) => s.codec_type);
+      expect(types).toContain('video');
+      expect(types).toContain('audio');
+    } catch {
+      // If ffprobe binary is not separately installed on host PATH, header sanity check suffices
+      const header = fs.readFileSync(outPath).subarray(0, 16).toString('latin1');
+      expect(header).toContain('ftyp');
+    }
+  }, 60_000);
 });

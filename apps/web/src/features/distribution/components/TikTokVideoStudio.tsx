@@ -161,6 +161,8 @@ export default function TikTokVideoStudio({
   const [scheduleError, setScheduleError] = useState<string | null>(null);
 
   const [authBusy, setAuthBusy] = useState(false);
+  const [botBusy, setBotBusy] = useState(false);
+  const [botStatusMessage, setBotStatusMessage] = useState<{ tone: "info" | "error" | "success"; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [statusMessage, setStatusMessage] = useState<{ tone: "info" | "error" | "success"; text: string } | null>(null);
@@ -261,11 +263,40 @@ export default function TikTokVideoStudio({
     }
   };
 
+  const handleBotAction = async (
+    botAction: "login" | "verify" | "clear_session" | "scan_comments",
+    fresh = false
+  ) => {
+    setBotBusy(true);
+    setBotStatusMessage(null);
+    try {
+      const res = await growthApi.runTikTokBotAction(workspaceId, {
+        action: botAction,
+        ...(botAction === "login" ? { fresh } : {}),
+      });
+      const detail =
+        botAction === "scan_comments"
+          ? res.message ||
+            `Đã quét ${res.scannedCount ?? 0} bình luận TikTok (mới: ${res.inserted ?? 0}, tự động trả lời: ${res.autoReplied ?? 0}).`
+          : res.message || "Đã thực hiện thao tác TikTok Studio.";
+      setBotStatusMessage({ tone: res.ok ? "success" : "error", text: detail });
+      if (res.ok) {
+        onToast(detail);
+        onReload();
+      }
+    } catch (err) {
+      const msg = err instanceof ApiError ? `${err.message} (${err.code})` : "Thao tác TikTok Studio thất bại.";
+      setBotStatusMessage({ tone: "error", text: `Lỗi: ${msg}` });
+    } finally {
+      setBotBusy(false);
+    }
+  };
+
   const handlePublishExistingNow = async (video: TikTokVideo) => {
     if (!connection.connected) {
       setStatusMessage({
         tone: "error",
-        text: "Lỗi: Chưa kết nối tài khoản TikTok. Hãy bấm 'Kết nối TikTok' trước khi đăng ngay.",
+        text: "Lỗi: Chưa kết nối tài khoản TikTok (OAuth hoặc TikTok Studio trình duyệt). Hãy kết nối trước khi đăng ngay.",
       });
       connectBtnRef.current?.focus();
       return;
@@ -462,6 +493,85 @@ export default function TikTokVideoStudio({
           <strong>ổ khóa 🔒 Video riêng tư</strong>) và yêu cầu tài khoản TikTok đích đang bật{" "}
           <strong>Tài khoản riêng tư (Private account)</strong>.
         </p>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold text-slate-900">
+              TikTok Studio (Trình duyệt) — Đăng video &amp; Trả lời bình luận không cần OAuth App
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Đăng nhập 1 lần qua trình duyệt để hệ thống tự upload video lên TikTok Studio, đồng thời quét và AI tự động trả lời bình luận trên kênh TikTok của bạn.
+            </p>
+          </div>
+          {connection.browser_session_connected ? (
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-800">
+              ✓ Đã lưu phiên trình duyệt {connection.browser_account_mask ? `(${connection.browser_account_mask})` : ""}
+            </span>
+          ) : (
+            <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-600">
+              Chưa đăng nhập phiên trình duyệt
+            </span>
+          )}
+        </div>
+
+        {canEdit && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={botBusy}
+              onClick={() => void handleBotAction("login", false)}
+              className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3.5 py-2 cursor-pointer disabled:opacity-50"
+            >
+              {botBusy
+                ? "Đang mở trình duyệt…"
+                : connection.browser_session_connected
+                  ? "Đăng nhập lại TikTok Studio"
+                  : "Đăng nhập TikTok Studio (Trình duyệt)"}
+            </button>
+            <button
+              type="button"
+              disabled={botBusy}
+              onClick={() => void handleBotAction("verify")}
+              className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3 py-2 cursor-pointer disabled:opacity-50"
+            >
+              Kiểm tra phiên
+            </button>
+            <button
+              type="button"
+              disabled={botBusy || !connection.browser_session_connected}
+              onClick={() => void handleBotAction("scan_comments")}
+              className="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold px-3 py-2 cursor-pointer disabled:opacity-50"
+            >
+              Quét &amp; trả lời bình luận TikTok
+            </button>
+            {connection.browser_session_connected && (
+              <button
+                type="button"
+                disabled={botBusy}
+                onClick={() => void handleBotAction("clear_session")}
+                className="rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold px-3 py-2 cursor-pointer disabled:opacity-50"
+              >
+                Xóa phiên
+              </button>
+            )}
+          </div>
+        )}
+
+        {botStatusMessage && (
+          <p
+            className={`rounded-lg border px-3 py-2 text-[11px] font-medium ${
+              botStatusMessage.tone === "error"
+                ? "border-rose-200 bg-rose-50 text-rose-800"
+                : botStatusMessage.tone === "success"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-slate-200 bg-white text-slate-700"
+            }`}
+          >
+            {botStatusMessage.text}
+          </p>
+        )}
       </div>
 
       {previewFile && (

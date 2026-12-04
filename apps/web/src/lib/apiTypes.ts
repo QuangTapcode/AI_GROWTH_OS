@@ -284,6 +284,8 @@ export type TikTokPrivacyLevel =
   | "MUTUAL_FOLLOW_FRIENDS"
   | "FOLLOWER_OF_CREATOR";
 
+export type TikTokAuthMode = "oauth" | "browser_session" | "both" | "none";
+
 export interface TikTokConnectionSummary {
   connected: boolean;
   expired: boolean;
@@ -294,6 +296,37 @@ export interface TikTokConnectionSummary {
   expires_at: string | null;
   refresh_expires_at: string | null;
   sandbox_privacy_default: TikTokPrivacyLevel;
+  auth_mode?: TikTokAuthMode;
+  oauth_configured?: boolean;
+  browser_session_connected?: boolean;
+  browser_session_updated_at?: string | null;
+  browser_account_mask?: string | null;
+}
+
+export interface TikTokBotActionResponse {
+  ok: boolean;
+  action: string;
+  connected?: boolean;
+  isLoggedIn?: boolean;
+  accountHandle?: string;
+  accountMask?: string;
+  sessionUpdatedAt?: string | null;
+  summary?: TikTokConnectionSummary;
+  scannedCount?: number;
+  inserted?: number;
+  autoReplied?: number;
+  replyErrors?: number;
+  message?: string;
+  errorCode?: string;
+  comments?: Array<{
+    commentKey: string;
+    videoUrl: string;
+    videoTitle?: string;
+    authorName: string;
+    authorHandle?: string;
+    text: string;
+    alreadyReplied?: boolean;
+  }>;
 }
 
 export interface TikTokVideo {

@@ -622,7 +622,7 @@ export default function CommunityGrowthHub({
   );
   const [copiedCliFallback, setCopiedCliFallback] = useState<boolean>(false);
   const [commentChannelFilter, setCommentChannelFilter] = useState<
-    "all" | "group_comment" | "page_comment" | "telegram" | "messenger"
+    "all" | "group_comment" | "page_comment" | "tiktok_comment" | "telegram" | "messenger"
   >("all");
   const [postMetricsChannelFilter, setPostMetricsChannelFilter] = useState<"all" | "group" | "fanpage">("all");
   const switchFallbackNeeded = useSyncExternalStore(
@@ -4643,6 +4643,7 @@ export default function CommunityGrowthHub({
                 const allComments = hub.recent_comments ?? [];
                 const groupCommentsCount = allComments.filter((c) => c.source_channel === "group_comment").length;
                 const pageCommentsCount = allComments.filter((c) => c.source_channel === "page_comment").length;
+                const tiktokCommentsCount = allComments.filter((c) => c.source_channel === "tiktok_comment").length;
                 const telegramCount = allComments.filter((c) => c.source_channel === "telegram").length;
                 const messengerCount = allComments.filter((c) => c.source_channel === "messenger").length;
                 const filteredComments = allComments.filter((c) =>
@@ -4691,6 +4692,7 @@ export default function CommunityGrowthHub({
                         { id: "all" as const, label: `Tất cả (${allComments.length})` },
                         { id: "group_comment" as const, label: `Bình luận Group (${groupCommentsCount})` },
                         { id: "page_comment" as const, label: `Bình luận Fanpage (${pageCommentsCount})` },
+                        { id: "tiktok_comment" as const, label: `Bình luận TikTok (${tiktokCommentsCount})` },
                         { id: "telegram" as const, label: `Telegram Bot (${telegramCount})` },
                         { id: "messenger" as const, label: `Messenger (${messengerCount})` },
                       ].map((tab) => (
@@ -4746,9 +4748,11 @@ export default function CommunityGrowthHub({
                                     ? "Facebook Group"
                                     : cmt.source_channel === "page_comment"
                                       ? "Facebook Fanpage"
-                                      : cmt.source_channel === "telegram"
-                                        ? "Telegram"
-                                        : "Messenger";
+                                      : cmt.source_channel === "tiktok_comment"
+                                        ? "TikTok"
+                                        : cmt.source_channel === "telegram"
+                                          ? "Telegram"
+                                          : "Messenger";
                                 const isReplied = cmt.status === "replied";
                                 return (
                                   <tr key={cmt.id} className="align-top hover:bg-slate-50/60">

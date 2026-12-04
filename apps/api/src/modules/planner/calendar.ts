@@ -5,6 +5,7 @@ import { AppError } from "../../lib/errors";
 import { LlmUnavailableError, MultiLLMAdapterService, parseJsonReply } from "../ai/llmAdapter";
 import { loadMerchantProfile, seoKeywords, type MerchantProfile } from "../merchant/profile";
 import { systemPromptFor } from "../merchant/prompts";
+import { hasTikTokBotSessionSync } from "../integrations/tiktokBotProcess";
 
 /**
  * Agent 3 — Content Planner: lịch nội dung tuần đa kênh, xếp vào khung giờ vàng ăn uống
@@ -131,7 +132,7 @@ export async function availableChannels(db: Pick<Pool, "query">, profile: Mercha
     .query(`SELECT 1 FROM tiktok_oauth_tokens WHERE workspace_id = $1::uuid LIMIT 1`, [profile.workspaceId])
     .then((r) => r.rows.length > 0)
     .catch(() => false);
-  if (tiktok || process.env.TIKTOK_ACCESS_TOKEN?.trim()) channels.push("tiktok");
+  if (tiktok || process.env.TIKTOK_ACCESS_TOKEN?.trim() || hasTikTokBotSessionSync()) channels.push("tiktok");
   else reasons.tiktok = "Chưa kết nối TikTok";
   if (profile.links.group) channels.push("facebook_group");
   else reasons.facebook_group = "Chưa có link Group cộng đồng";
@@ -149,11 +150,126 @@ const generatedSchema = z.object({
   ),
 });
 
+interface PlannerAssetRow {
+  id: string;
+  dish_name: string | null;
+  flavor_notes: string | null;
+  generated_caption: string | null;
+  asset_type: string;
+  used?: number;
+}
+
 interface PlannedSlot {
   template: SlotTemplate;
   scheduledAt: Date;
-  assets: Array<{ id: string; dish_name: string | null; flavor_notes: string | null; generated_caption: string | null; asset_type: string }>;
+  assets: PlannerAssetRow[];
   theme: string | null;
+}
+
+export interface AssetTrackerState {
+  usedInWeekGlobal: Set<string>;
+  usedByChannel: Map<CalendarChannel, Set<string>>;
+  usedByChannelThisWeek: Map<CalendarChannel, Set<string>>;
+  usageCount: Map<string, number>;
+  carouselSignatures: Set<string>;
+}
+
+/**
+ * Picks distinct assets for a scheduled slot, prioritizing assets never used in the current
+ * week across any channel, then never used recently on the target channel, and avoiding duplicate
+ * images on the same channel or identical carousel sets. Returns `null` when a photo-required
+ * channel slot has no non-duplicate assets remaining.
+ */
+export function pickDistinctAssetsForSlot(
+  template: Pick<SlotTemplate, "channel" | "format" | "assets">,
+  pool: PlannerAssetRow[],
+  state: AssetTrackerState,
+): PlannerAssetRow[] | null {
+  const needsPhoto =
+    template.format === "photo_post" || template.format === "local_post" || template.format === "carousel_video";
+  const chanThisWeek = state.usedByChannelThisWeek.get(template.channel) ?? new Set<string>();
+  const chanRecent = state.usedByChannel.get(template.channel) ?? new Set<string>();
+
+  if (template.assets <= 1) {
+    const unusedOnChannelThisWeek = pool.filter((a) => !chanThisWeek.has(a.id));
+    if (unusedOnChannelThisWeek.length === 0) {
+      if (template.channel === "facebook" && !needsPhoto) return [];
+      if (template.channel === "facebook") return [];
+      if (needsPhoto) return null;
+      return [];
+    }
+    const ranked = unusedOnChannelThisWeek
+      .map((asset, idx) => ({
+        asset,
+        globalPenalty: state.usedInWeekGlobal.has(asset.id) ? 1 : 0,
+        recentChanPenalty: chanRecent.has(asset.id) ? 1 : 0,
+        usedCount: state.usageCount.get(asset.id) ?? Number(asset.used ?? 0),
+        idx,
+      }))
+      .sort((a, b) => {
+        if (a.globalPenalty !== b.globalPenalty) return a.globalPenalty - b.globalPenalty;
+        if (a.recentChanPenalty !== b.recentChanPenalty) return a.recentChanPenalty - b.recentChanPenalty;
+        if (a.usedCount !== b.usedCount) return a.usedCount - b.usedCount;
+        return a.idx - b.idx;
+      });
+    return [ranked[0].asset];
+  }
+
+  // Multi-asset slot (e.g., tiktok carousel_video = 4, facebook_group poll_post = 2)
+  const minRequired = template.format === "carousel_video" ? 3 : 1;
+  if (pool.length < minRequired) {
+    return template.channel === "facebook" ? [] : needsPhoto ? null : [];
+  }
+
+  const ranked = pool
+    .map((asset, idx) => ({
+      asset,
+      thisWeekChanPenalty: chanThisWeek.has(asset.id) ? 1 : 0,
+      globalPenalty: state.usedInWeekGlobal.has(asset.id) ? 1 : 0,
+      recentChanPenalty: chanRecent.has(asset.id) ? 1 : 0,
+      usedCount: state.usageCount.get(asset.id) ?? Number(asset.used ?? 0),
+      idx,
+    }))
+    .sort((a, b) => {
+      if (a.thisWeekChanPenalty !== b.thisWeekChanPenalty) return a.thisWeekChanPenalty - b.thisWeekChanPenalty;
+      if (a.globalPenalty !== b.globalPenalty) return a.globalPenalty - b.globalPenalty;
+      if (a.recentChanPenalty !== b.recentChanPenalty) return a.recentChanPenalty - b.recentChanPenalty;
+      if (a.usedCount !== b.usedCount) return a.usedCount - b.usedCount;
+      return a.idx - b.idx;
+    });
+
+  const maxWanted = Math.min(template.assets, ranked.length);
+  const picked = ranked.slice(0, maxWanted).map((r) => r.asset);
+
+  if (template.format === "carousel_video") {
+    if (picked.length < 3) return null;
+    const sig = picked.map((a) => a.id).sort().join(",");
+    const hasFreshForTikTok = picked.some((a) => !chanThisWeek.has(a.id));
+    if (state.carouselSignatures.has(sig) || (!hasFreshForTikTok && chanThisWeek.size >= 3)) {
+      return null;
+    }
+    state.carouselSignatures.add(sig);
+  } else if (template.format === "poll_post") {
+    const freshOnly = picked.filter((a) => !chanThisWeek.has(a.id));
+    if (freshOnly.length > 0) return freshOnly;
+  }
+
+  return picked;
+}
+
+export function markAssetsUsedInSlot(
+  channel: CalendarChannel,
+  picked: PlannerAssetRow[],
+  state: AssetTrackerState,
+): void {
+  if (!state.usedByChannel.has(channel)) state.usedByChannel.set(channel, new Set<string>());
+  if (!state.usedByChannelThisWeek.has(channel)) state.usedByChannelThisWeek.set(channel, new Set<string>());
+  for (const a of picked) {
+    state.usedInWeekGlobal.add(a.id);
+    state.usedByChannel.get(channel)!.add(a.id);
+    state.usedByChannelThisWeek.get(channel)!.add(a.id);
+    state.usageCount.set(a.id, (state.usageCount.get(a.id) ?? Number(a.used ?? 0)) + 1);
+  }
 }
 
 function normalizeHashtag(tag: string): string {
@@ -237,24 +353,63 @@ export class ContentPlannerService {
     if (availability.channels.length === 0) {
       throw new AppError(409, "NO_CHANNELS", "Chưa có kênh nào được kết nối để lập lịch (Fanpage, Google Maps, Instagram, TikTok, Group)");
     }
-    const existing = new Set(
-      (
-        await this.db.query(`SELECT channel, scheduled_at FROM content_calendar_entries WHERE workspace_id = $1::uuid AND week_start = $2::date`, [workspaceId, week])
-      ).rows.map((r) => `${r.channel}@${new Date(r.scheduled_at).toISOString()}`),
-    );
+    const existingRows = (
+      await this.db.query(
+        `SELECT channel, scheduled_at, week_start, asset_ids, status
+           FROM content_calendar_entries
+          WHERE workspace_id = $1::uuid
+            AND (week_start = $2::date OR (scheduled_at >= ($2::date - INTERVAL '14 days') AND status <> 'rejected'))`,
+        [workspaceId, week],
+      )
+    ).rows;
+    const existing = new Set<string>();
+    const trackerState: AssetTrackerState = {
+      usedInWeekGlobal: new Set<string>(),
+      usedByChannel: new Map<CalendarChannel, Set<string>>(),
+      usedByChannelThisWeek: new Map<CalendarChannel, Set<string>>(),
+      usageCount: new Map<string, number>(),
+      carouselSignatures: new Set<string>(),
+    };
+    for (const r of existingRows) {
+      const iso = r.scheduled_at ? new Date(r.scheduled_at).toISOString() : "";
+      const ch = r.channel as CalendarChannel;
+      const rowWeek = r.week_start
+        ? typeof r.week_start === "string"
+          ? r.week_start.slice(0, 10)
+          : new Date(r.week_start).toISOString().slice(0, 10)
+        : week;
+      if (rowWeek === week && iso) existing.add(`${r.channel}@${iso}`);
+      if (r.status === "rejected") continue;
+      const ids: string[] = Array.isArray(r.asset_ids) ? r.asset_ids.filter(Boolean) : [];
+      if (!trackerState.usedByChannel.has(ch)) trackerState.usedByChannel.set(ch, new Set<string>());
+      if (!trackerState.usedByChannelThisWeek.has(ch)) trackerState.usedByChannelThisWeek.set(ch, new Set<string>());
+      for (const id of ids) {
+        trackerState.usedByChannel.get(ch)!.add(id);
+        if (rowWeek === week) {
+          trackerState.usedInWeekGlobal.add(id);
+          trackerState.usedByChannelThisWeek.get(ch)!.add(id);
+        }
+      }
+      if (rowWeek === week && r.format === "carousel_video" && ids.length >= 3) {
+        trackerState.carouselSignatures.add([...ids].sort().join(","));
+      }
+    }
+
     const assets = (
       await this.db.query(
         `SELECT a.id, a.dish_name, a.flavor_notes, a.generated_caption, a.asset_type,
                 (SELECT COUNT(*) FROM content_calendar_entries c WHERE c.workspace_id = a.workspace_id AND a.id = ANY(c.asset_ids))::int AS used
            FROM drive_asset_queue a
           WHERE a.workspace_id = $1::uuid AND a.status IN ('staged', 'scheduled', 'published') AND a.asset_type <> 'logo'
-          ORDER BY used ASC, a.drive_modified_at DESC NULLS LAST LIMIT 60`,
+          ORDER BY used ASC, a.drive_modified_at DESC NULLS LAST LIMIT 120`,
         [workspaceId],
       )
-    ).rows;
+    ).rows as PlannerAssetRow[];
+    for (const a of assets) {
+      trackerState.usageCount.set(a.id, Number(a.used ?? 0));
+    }
 
     let skippedPast = 0;
-    let cursor = 0;
     const slots: PlannedSlot[] = [];
     for (const template of WEEKLY_TEMPLATE) {
       if (!availability.channels.includes(template.channel)) continue;
@@ -264,16 +419,9 @@ export class ContentPlannerService {
         continue;
       }
       if (existing.has(`${template.channel}@${scheduledAt.toISOString()}`)) continue;
-      const needsPhoto = template.format === "photo_post" || template.format === "local_post" || template.format === "carousel_video";
-      if (needsPhoto && assets.length < (template.format === "carousel_video" ? 3 : 1) && template.channel !== "facebook") {
-        // Instagram/ Maps/ TikTok bắt buộc có ảnh thật; chưa đủ ảnh thì không lập slot đó.
-        continue;
-      }
-      const picked = [];
-      for (let i = 0; i < Math.min(template.assets, assets.length); i++) {
-        picked.push(assets[cursor % assets.length]);
-        cursor++;
-      }
+      const picked = pickDistinctAssetsForSlot(template, assets, trackerState);
+      if (picked === null) continue;
+      markAssetsUsedInSlot(template.channel, picked, trackerState);
       slots.push({ template, scheduledAt, assets: picked, theme: themeForDate(scheduledAt, profile) });
     }
     if (slots.length === 0) {
@@ -408,13 +556,28 @@ ${slots
     const profile = await loadMerchantProfile(this.db, workspaceId);
     const availability = await availableChannels(this.db, profile);
     const now = this.now();
+    const duplicateWeeksRows = (
+      await this.db.query(
+        `SELECT DISTINCT channel, week_start::text AS week_start
+           FROM content_calendar_entries
+          WHERE workspace_id = $1::uuid AND status <> 'rejected' AND $2::uuid = ANY(asset_ids)`,
+        [workspaceId, assetId],
+      )
+    ).rows as Array<{ channel: string; week_start: string }>;
+    const existingWeeksByChannel = new Map<string, Set<string>>();
+    for (const r of duplicateWeeksRows) {
+      if (!existingWeeksByChannel.has(r.channel)) existingWeeksByChannel.set(r.channel, new Set<string>());
+      existingWeeksByChannel.get(r.channel)!.add(String(r.week_start).slice(0, 10));
+    }
+
     const created: CalendarEntry[] = [];
     for (const channel of channels) {
       if (!availability.channels.includes(channel)) throw new AppError(409, "CHANNEL_NOT_CONNECTED", availability.reasons[channel] ?? `Kênh ${channel} chưa kết nối`);
       const templates = WEEKLY_TEMPLATE.filter((t) => t.channel === channel && t.format !== "carousel_video" && t.format !== "poll_post" && t.format !== "minigame");
       let placed = false;
-      for (let weekOffset = 0; weekOffset < 3 && !placed; weekOffset++) {
+      for (let weekOffset = 0; weekOffset < 4 && !placed; weekOffset++) {
         const week = weekStartOf(new Date(now.getTime() + weekOffset * 7 * 86400_000));
+        if (existingWeeksByChannel.get(channel)?.has(week)) continue;
         for (const t of templates) {
           const at = slotInstant(week, t.weekday, t.time);
           if (at.getTime() < now.getTime() + 30 * 60_000) continue;

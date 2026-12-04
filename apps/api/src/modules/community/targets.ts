@@ -101,6 +101,7 @@ export async function ensureCommunityGrowthSchema(
       ALTER TABLE community_hub_settings ADD COLUMN IF NOT EXISTS last_comment_sync_at TIMESTAMPTZ;
       ALTER TABLE community_hub_settings ADD COLUMN IF NOT EXISTS last_invite_run_at TIMESTAMPTZ;
       ALTER TABLE community_hub_settings ADD COLUMN IF NOT EXISTS last_group_comment_sync_at TIMESTAMPTZ;
+      ALTER TABLE community_hub_settings ADD COLUMN IF NOT EXISTS last_tiktok_comment_sync_at TIMESTAMPTZ;
       ALTER TABLE community_hub_settings ADD COLUMN IF NOT EXISTS last_post_stats_sync_at TIMESTAMPTZ;
       ALTER TABLE community_hub_settings ADD COLUMN IF NOT EXISTS fb_admin_name VARCHAR(255);
 
@@ -196,6 +197,22 @@ export async function ensureCommunityGrowthSchema(
         UNIQUE (workspace_id, group_url)
       );
       CREATE INDEX IF NOT EXISTS idx_community_group_profiles_ws ON community_group_profiles (workspace_id, is_active DESC, created_at ASC);
+
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM information_schema.tables
+           WHERE table_schema = 'public' AND table_name = 'community_messages'
+        ) THEN
+          ALTER TABLE community_messages DROP CONSTRAINT IF EXISTS community_messages_platform_check;
+          ALTER TABLE community_messages ADD CONSTRAINT community_messages_platform_check
+            CHECK (platform IN (
+              'facebook_comment', 'facebook_message', 'website_comment', 'manual',
+              'tripc_chat', 'telegram_message', 'instagram_message', 'instagram_comment',
+              'zalo_message', 'tiktok_comment'
+            ));
+        END IF;
+      END $$;
     `);
     if (useSavepoint) {
       await db.query('RELEASE SAVEPOINT sp_community_growth_schema').catch(() => {});

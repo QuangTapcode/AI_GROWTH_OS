@@ -7,6 +7,8 @@ import {
   CommunityHubService,
   classifyMemberInterests,
   classifyVietnamCalendarWeek,
+  getAllDistinctDiscussionAssets,
+  getAllDistinctTopicAssets,
   getDiscussionImageAssets,
   getTopicImageAssets,
   matchAssetForTopic,
@@ -1638,6 +1640,192 @@ describe('CommunityHubService (Group-first publishing & honest state separation)
     expect(res.success).toBe(false);
     expect(res.errorCode).toBe('DUPLICATE_GROUP_POST');
     expect(res.postUrl).toBe('https://www.facebook.com/groups/2204215513811022/posts/12345');
+  });
+
+  it('keeps distinct image URLs across extended pools, calendar slots, and publishFreshPlaybookPost jobs', async () => {
+    const dbMod = await import('../../src/lib/db');
+    vi.spyOn(dbMod, 'query').mockResolvedValue({ rows: [], rowCount: 0 } as any);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 })));
+
+    const topicPool = getAllDistinctTopicAssets(WORKSPACE_ID);
+    const topicUrls = topicPool.map((a) => a.url);
+    expect(topicPool.length).toBeGreaterThanOrEqual(50);
+    expect(new Set(topicUrls).size).toBe(topicUrls.length);
+
+    const discPool = getAllDistinctDiscussionAssets(WORKSPACE_ID);
+    const discUrls = discPool.map((a) => a.url);
+    expect(discPool.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(discUrls).size).toBe(discUrls.length);
+
+    const insertedJobs: Array<{ sql: string; params: unknown[] }> = [];
+    const handleQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('INSERT INTO publishing_jobs')) {
+        insertedJobs.push({ sql, params });
+        return { rows: [{ id: `job-${insertedJobs.length}` }] };
+      }
+      if (sql.includes('SELECT * FROM community_hub_settings')) {
+        return {
+          rows: [
+            {
+              workspace_id: WORKSPACE_ID,
+              community_name: 'Cộng đồng Du lịch TripC',
+              group_url: 'https://www.facebook.com/groups/1134282109069209',
+              publish_target: 'group',
+              page_name: 'TripC',
+              page_url: 'https://facebook.com/tripc',
+              positioning: 'Travel Vietnam',
+              group_member_count: 10,
+              week1_target: 5,
+              week2_target: 10,
+              week3_target: 18,
+              week4_target: 30,
+              auto_reply_comments: true,
+              auto_invite_enabled: true,
+              daily_invite_limit: 12,
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM sources')) {
+        return {
+          rows: Array.from({ length: 14 }, (_, idx) => ({
+            id: `src-${idx + 1}`,
+            title: `Kinh nghiệm du lịch Việt Nam #${idx + 1}`,
+            source_url: `https://tripc.ai/blog/post-${idx + 1}`,
+            version: 1,
+            license: 'TripC',
+            attribution: 'TripC',
+          })),
+        };
+      }
+      if (sql.includes('SELECT snapshot_id FROM knowledge_contexts')) {
+        return { rows: [{ snapshot_id: SNAPSHOT_ID }] };
+      }
+      if (sql.includes('FROM source_chunks')) {
+        return {
+          rows: [
+            {
+              id: 'chunk-1',
+              text_content: 'Kinh nghiệm du lịch Đà Nẵng & Hà Nội hữu ích.',
+              citation_locator: 'p1',
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM contents c') && sql.includes("c.type = 'blog_post'")) {
+        return {
+          rows: [{ content_id: 'blog-1', slug: 'post-1', artifact_id: 'seo-1' }],
+        };
+      }
+      if (sql.includes("a.role = 'content'") && sql.includes("ap.status = 'approved'")) {
+        return {
+          rows: [
+            {
+              artifact_id: 'content-collide-1',
+              content_hash: 'hash-collide-1',
+              approval_id: 'approval-collide-1',
+              payload: {
+                result: {
+                  facebook: { text: 'Nội dung cẩm nang du lịch' },
+                  image_assets: [{ url: topicPool[0].url, source: 'unsplash' }],
+                  alt_text: 'Colliding image',
+                },
+              },
+            },
+          ],
+        };
+      }
+      if (sql.includes("c.type = 'social_post'") || sql.includes("type = 'social_post'")) {
+        return { rows: [{ id: 'social-1' }] };
+      }
+      if (sql.includes("platform_name = 'facebook_group'") || sql.includes('FROM channels WHERE workspace_id = $1 AND platform_name')) {
+        return {
+          rows: [
+            {
+              id: GROUP_CHANNEL_ID,
+              channel_identifier: 'https://www.facebook.com/groups/1134282109069209',
+              display_name: 'Cộng đồng Du lịch TripC',
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM content_artifacts WHERE workspace_id = $1')) {
+        return {
+          rows: [
+            {
+              id: 'art-collide',
+              title: 'Trùng ảnh cũ',
+              created_at: new Date(),
+              payload: {
+                result: {
+                  title: 'Trùng ảnh cũ',
+                  facebook: { post: 'Nội dung mới tinh', hashtags: ['#TripC'] },
+                  media: { images: [{ url: topicPool[0].url, source: 'unsplash' }] },
+                },
+              },
+            },
+          ],
+        };
+      }
+      if (sql.includes('AS url') && (sql.includes('FROM publishing_jobs j') || sql.includes('FROM content_artifacts a') || sql.includes('FROM community_group_posts') || sql.includes('FROM tiktok_videos'))) {
+        return { rows: [{ url: topicPool[0].url }] };
+      }
+      if (sql.includes('SELECT COALESCE(image_url')) {
+        return { rows: [{ url: topicPool[0].url }] };
+      }
+      if (sql.includes('FROM community_group_posts')) {
+        return {
+          rows: [
+            {
+              article_id: 'art-collide',
+              post_title: 'Bài đã đăng cũ',
+              status: 'published',
+              image_url: topicPool[0].url,
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM community_hub_discussions')) {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO content_artifacts')) {
+        return { rows: [{ id: 'art-new-1' }] };
+      }
+      if (sql.includes('INSERT INTO approvals')) {
+        return { rows: [{ id: 'app-new-1' }] };
+      }
+      if (sql.includes('INSERT INTO contents')) {
+        return { rows: [{ id: 'cnt-new-1' }] };
+      }
+      if (sql.includes('FROM outbox_events') || sql.includes('INSERT INTO outbox_events')) {
+        return { rows: [{ id: 'ob-1' }] };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+
+    const client = { query: handleQuery, release: vi.fn() };
+    const mockDb = {
+      query: handleQuery,
+      connect: vi.fn(async () => client),
+    } as unknown as Pool;
+
+    const svc = new CommunityHubService(mockDb);
+    const hubData = await svc.getHubData(WORKSPACE_ID);
+    const calUrls = hubData.calendar.daily.map((c: any) => c.image_url).filter(Boolean);
+    expect(calUrls.length).toBeGreaterThanOrEqual(12);
+    expect(new Set(calUrls).size).toBe(calUrls.length);
+
+    // Trigger publishFreshPlaybookPost on a group slot when topicPool[0].url is already used
+    await svc.publishFreshPlaybookPost(WORKSPACE_ID, ACTOR_ID, {
+      source_id: 'src-1',
+      scheduled_for: new Date(Date.now() + 86_400_000),
+    });
+    const groupInsert = insertedJobs.find((j) => j.params[1] === GROUP_CHANNEL_ID);
+    expect(groupInsert).toBeDefined();
+    // Group insert keeps status at $4 ('scheduled' for future schedule, 'publishing' for immediate) and stores distinct media_url
+    expect(groupInsert!.params[3]).toBe('scheduled');
+    expect(groupInsert!.params).not.toContain(topicPool[0].url);
+    expect(groupInsert!.params.some((p) => typeof p === 'string' && p.startsWith('https://images.unsplash.com/'))).toBe(true);
   });
 });
 

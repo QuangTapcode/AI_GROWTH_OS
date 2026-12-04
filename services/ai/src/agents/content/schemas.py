@@ -17,6 +17,7 @@ class ContentPayload(MarketingContext):
     brand_voice: str | None = Field(default=None, max_length=500)
     allow_ai_image: bool = Field(default=True)
     real_product: bool | None = Field(default=None)
+    used_image_urls: list[str] = Field(default_factory=list, max_length=250)
 
 
 class ContentDraft(BaseModel):

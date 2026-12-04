@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Pool } from 'pg';
 import { createGatewayCheck } from './GatewayRecheckClient';
@@ -9,6 +10,7 @@ import { recheckBeforeOutbox } from './gateway_recheck';
 import { enqueueReel } from './ReelOutboxRunner';
 import { resolveTikTokMediaPath } from './TikTokPublisher';
 import { normalizeFacebookGroupUrl } from './FacebookGroupBot';
+import { TikTokStudioBot, type TikTokStudioUploadOptions, type TikTokStudioUploadResult } from './TikTokStudioBot';
 import {
   ensureAutoTikTokVideo,
   extractSourceIdFromEvidence,
@@ -17,11 +19,18 @@ import {
 
 type PublishChannel = PublishContext['channel'];
 
+const TIKTOK_BOT_FALLBACK_CODES = new Set([
+  'TIKTOK_ACCOUNT_NOT_CONNECTED',
+  'TIKTOK_UNAUDITED_PRIVATE_ONLY',
+  'TIKTOK_PERMISSION_DENIED',
+]);
+
 export interface OutboxRunnerOptions {
   maxRetries?: number;
   baseBackoffSeconds?: number;
   maxBackoffSeconds?: number;
   autoVideoRenderer?: (input: AutoTikTokVideoInput) => Promise<string>;
+  tikTokBotUploader?: (options: TikTokStudioUploadOptions) => Promise<TikTokStudioUploadResult>;
 }
 
 /**
@@ -39,6 +48,7 @@ export class PublishingOutboxRunner {
   private readonly maxRetries: number;
   private readonly maxBackoffSeconds: number;
   private readonly customAutoVideoRenderer?: (input: AutoTikTokVideoInput) => Promise<string>;
+  private readonly tikTokBotUploader?: (options: TikTokStudioUploadOptions) => Promise<TikTokStudioUploadResult>;
 
   constructor(
     pool: Pool,
@@ -51,6 +61,7 @@ export class PublishingOutboxRunner {
     this.maxRetries = options.maxRetries ?? 5;
     this.maxBackoffSeconds = options.maxBackoffSeconds ?? 300;
     this.customAutoVideoRenderer = options.autoVideoRenderer;
+    this.tikTokBotUploader = options.tikTokBotUploader;
   }
 
   async runOnce(): Promise<'idle' | 'published' | 'deferred' | 'failed'> {
@@ -260,15 +271,35 @@ export class PublishingOutboxRunner {
     if (candidateAssets.length > 1) {
       try {
         const usedRes = await this.pool.query<{ img_url: string | null }>(
-          `SELECT a.payload->'result'->'image_assets'->0->>'url' AS img_url
+          `SELECT COALESCE(NULLIF(pj.media_url, ''), a.payload->'result'->'image_assets'->0->>'url') AS img_url
              FROM publishing_jobs pj
-             JOIN content_artifacts a ON a.id = pj.artifact_id
-            WHERE pj.workspace_id = $1 AND pj.status = 'published' AND pj.id <> $2`,
-          [job.workspace_id, job.id]
+             LEFT JOIN content_artifacts a ON a.id = pj.artifact_id
+            WHERE pj.workspace_id = $1
+              AND pj.status IN ('published', 'publishing', 'scheduled')
+              AND pj.id <> $2
+              AND pj.content_id IS DISTINCT FROM $3`,
+          [job.workspace_id, job.id, job.content_id]
         );
-        const usedUrls = new Set(usedRes.rows.map((r) => r.img_url).filter(Boolean));
+        const groupUsedRes = await this.pool
+          .query<{ img_url: string | null }>(
+            `SELECT image_url AS img_url
+               FROM community_group_posts
+              WHERE workspace_id = $1 AND status = 'published' AND image_url IS NOT NULL AND article_id IS DISTINCT FROM $2`,
+            [job.workspace_id, job.content_id]
+          )
+          .catch(() => ({ rows: [] as { img_url: string | null }[] }));
+        const usedUrls = new Set(
+          [...usedRes.rows, ...groupUsedRes.rows].map((r) => r.img_url).filter(Boolean) as string[]
+        );
         const unused = candidateAssets.find((a) => typeof a.url === 'string' && !usedUrls.has(a.url));
-        if (unused) candidateAssets = [unused, ...candidateAssets.filter((a) => a !== unused)];
+        if (unused) {
+          candidateAssets = [unused, ...candidateAssets.filter((a) => a !== unused)];
+          if (typeof unused.url === 'string' && unused.url !== job.media_url) {
+            await this.pool
+              .query(`UPDATE publishing_jobs SET media_url = $2 WHERE id = $1`, [job.id, unused.url])
+              .catch(() => {});
+          }
+        }
       } catch {
         // Ignore if mock pool does not support this query
       }
@@ -429,36 +460,43 @@ export class PublishingOutboxRunner {
       resolvedMediaType === 'video' &&
       /\.(mp4|mov|webm)(\?|$)/i.test(resolvedMediaUrl)
     );
+    const hasTikTokBrowserSession =
+      channel === 'TikTok' && (Boolean(this.tikTokBotUploader) || TikTokStudioBot.hasSavedSession());
     const shouldRenderTikTokVideo =
       channel === 'TikTok' &&
       !hasLocalMediaFile &&
       !hasDirectVideoUrl &&
-      ((process.env.INTEGRATION_MODE || 'fake') === 'production' || Boolean(this.customAutoVideoRenderer));
+      ((process.env.INTEGRATION_MODE || 'fake') === 'production' ||
+        Boolean(this.customAutoVideoRenderer) ||
+        hasTikTokBrowserSession);
+    const renderFn = this.customAutoVideoRenderer ?? ensureAutoTikTokVideo;
+    const renderInputBase = () => {
+      const tiktokObj = (
+        payloadResult.tiktok && typeof payloadResult.tiktok === 'object' ? payloadResult.tiktok : {}
+      ) as Record<string, unknown>;
+      const hookText =
+        asString(tiktokObj.hook) ??
+        asString(payloadFacebook.hook) ??
+        asString(payloadResult.caption)?.split(/\r?\n/)[0]?.trim() ??
+        job.content_title;
+      const rawTitle = asString(job.content_title);
+      const resolvedTitle =
+        rawTitle && !['content', 'seo', 'social_post'].includes(rawTitle.toLowerCase())
+          ? rawTitle
+          : (hookText || 'TripC Growth OS');
+      return {
+        workspaceId: job.workspace_id,
+        jobId: job.id,
+        title: resolvedTitle,
+        hook: hookText,
+        cta: asString(tiktokObj.cta) ?? asString(payloadResult.cta) ?? 'Follow TripC on TikTok',
+        imageUrl: asString(image?.url) ?? resolvedMediaUrl ?? null,
+        sourceId: extractSourceIdFromEvidence(job.artifact_evidence),
+      };
+    };
     if (shouldRenderTikTokVideo) {
       try {
-        const tiktokObj = (
-          payloadResult.tiktok && typeof payloadResult.tiktok === 'object' ? payloadResult.tiktok : {}
-        ) as Record<string, unknown>;
-        const hookText =
-          asString(tiktokObj.hook) ??
-          asString(payloadFacebook.hook) ??
-          asString(payloadResult.caption)?.split(/\r?\n/)[0]?.trim() ??
-          job.content_title;
-        const rawTitle = asString(job.content_title);
-        const resolvedTitle =
-          rawTitle && !['content', 'seo', 'social_post'].includes(rawTitle.toLowerCase())
-            ? rawTitle
-            : (hookText || 'TripC Growth OS');
-        const renderFn = this.customAutoVideoRenderer ?? ensureAutoTikTokVideo;
-        const renderedPath = await renderFn({
-          workspaceId: job.workspace_id,
-          jobId: job.id,
-          title: resolvedTitle,
-          hook: hookText,
-          cta: asString(tiktokObj.cta) ?? asString(payloadResult.cta) ?? 'Follow TripC on TikTok',
-          imageUrl: asString(image?.url) ?? resolvedMediaUrl ?? null,
-          sourceId: extractSourceIdFromEvidence(job.artifact_evidence),
-        });
+        const renderedPath = await renderFn(renderInputBase());
         resolvedMediaPath = renderedPath;
         resolvedMediaType = 'video';
         resolvedMediaUrl = undefined;
@@ -580,6 +618,65 @@ export class PublishingOutboxRunner {
         errorCode: 'CMS_TIMEOUT',
         errorMessage: err instanceof Error ? err.message : 'Publisher execution timeout',
       };
+    }
+
+    // Fallback to TikTok Studio Browser Bot when OAuth is missing/unaudited/unapproved and a browser session is saved
+    const shouldTryTikTokBot =
+      channel === 'TikTok' &&
+      (Boolean(this.tikTokBotUploader) || TikTokStudioBot.hasSavedSession()) &&
+      (Boolean(result.isManualFallback) || TIKTOK_BOT_FALLBACK_CODES.has(result.errorCode ?? ''));
+
+    if (shouldTryTikTokBot) {
+      let localVideoPath = resolvedMediaPath && fs.existsSync(resolvedMediaPath) ? resolvedMediaPath : undefined;
+      if (!localVideoPath && resolvedMediaUrl && /^https?:\/\//i.test(resolvedMediaUrl) && /\.(mp4|mov|webm)(\?|$)/i.test(resolvedMediaUrl)) {
+        try {
+          const resp = await fetch(resolvedMediaUrl, { signal: AbortSignal.timeout(45_000) });
+          if (resp.ok) {
+            const bytes = Buffer.from(await resp.arrayBuffer());
+            if (bytes.length > 0) {
+              const tmpDir = path.join(os.tmpdir(), 'ai-growth-os-tiktok');
+              fs.mkdirSync(tmpDir, { recursive: true });
+              localVideoPath = path.join(tmpDir, `${job.id}.mp4`);
+              fs.writeFileSync(localVideoPath, bytes);
+            }
+          }
+        } catch {
+          // Will fall back to renderFn below
+        }
+      }
+      if (!localVideoPath) {
+        try {
+          localVideoPath = await renderFn(renderInputBase());
+        } catch {
+          // Handled below
+        }
+      }
+      if (localVideoPath && fs.existsSync(localVideoPath)) {
+        const botUploader = this.tikTokBotUploader ?? ((opts: TikTokStudioUploadOptions) => new TikTokStudioBot().uploadVideo(opts));
+        const botRes = await botUploader({
+          videoPath: localVideoPath,
+          caption: resolvedBodyMarkdown || job.content_title,
+          privacyLevel: resolvedTikTokAuth?.privacyLevel,
+        });
+        if (botRes.success) {
+          return this.markPublished(
+            event.id,
+            job,
+            botRes.externalPostId ?? `tt_studio_${job.id}`,
+            botRes.publishedAt ? new Date(botRes.publishedAt) : new Date(),
+            {
+              publishedUrl: botRes.publishedUrl,
+              bodyText: resolvedBodyMarkdown,
+              imageUrl: resolvedMediaUrl,
+            }
+          );
+        }
+        return this.failEvent(event.id, job.id, botRes.errorCode ?? 'TIKTOK_STUDIO_UPLOAD_FAILED', botRes.message, {
+          ...job,
+          body_text: resolvedBodyMarkdown,
+          image_url: resolvedMediaUrl,
+        });
+      }
     }
 
     // 3. Retry theo exponential backoff; khi timeout phải gọi bước đối soát (reconcile) kiểm tra bài đã lên chưa trước khi thử lại

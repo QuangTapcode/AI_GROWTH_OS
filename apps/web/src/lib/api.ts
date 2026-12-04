@@ -19,6 +19,8 @@ import type {
   ReviewApprovalInput,
   SystemException,
   TikTokAuthUrlResponse,
+  TikTokBotActionResponse,
+  TikTokConnectionSummary,
   TikTokLibraryFile,
   TikTokVideo,
   TikTokVideosResponse,
@@ -243,6 +245,29 @@ export const growthApi = {
     apiRequest<{ disconnected: true }>(`${ws(workspaceId)}/integrations/tiktok/disconnect`, {
       method: "POST",
       body: {},
+    }),
+  getTikTokBotStatus: (workspaceId: string, signal?: AbortSignal) =>
+    apiRequest<{ summary: TikTokConnectionSummary; browser_session: { hasAuthCookies: boolean; accountMask?: string; updatedAt?: string } }>(
+      `${ws(workspaceId)}/integrations/tiktok/bot`,
+      { signal }
+    ),
+  runTikTokBotAction: (
+    workspaceId: string,
+    payload: {
+      action: "status" | "login" | "verify" | "clear_session" | "scan_comments" | "reply_comment";
+      fresh?: boolean;
+      maxComments?: number;
+      commentKey?: string;
+      videoUrl?: string;
+      authorName?: string;
+      authorHandle?: string;
+      commentSnippet?: string;
+      replyText?: string;
+    }
+  ) =>
+    apiRequest<TikTokBotActionResponse>(`${ws(workspaceId)}/integrations/tiktok/bot`, {
+      method: "POST",
+      body: payload,
     }),
   listTikTokVideos: (workspaceId: string, signal?: AbortSignal) =>
     apiRequest<TikTokVideosResponse>(`${ws(workspaceId)}/tiktok/videos`, { signal }),
