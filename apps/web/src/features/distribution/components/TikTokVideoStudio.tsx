@@ -268,7 +268,14 @@ export default function TikTokVideoStudio({
     fresh = false
   ) => {
     setBotBusy(true);
-    setBotStatusMessage(null);
+    setBotStatusMessage(
+      botAction === "login"
+        ? {
+            tone: "info",
+            text: "Đã mở cửa sổ Microsoft Edge để đăng nhập TikTok Studio (nếu chưa thấy nổi lên, hãy kiểm tra biểu tượng Microsoft Edge dưới thanh Taskbar). Sau khi đăng nhập xong, hệ thống sẽ tự lưu phiên .tiktok-session.json.",
+          }
+        : null
+    );
     try {
       const res = await growthApi.runTikTokBotAction(workspaceId, {
         action: botAction,
@@ -525,7 +532,7 @@ export default function TikTokVideoStudio({
               className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3.5 py-2 cursor-pointer disabled:opacity-50"
             >
               {botBusy
-                ? "Đang mở trình duyệt…"
+                ? "Đang chờ đăng nhập trên Edge…"
                 : connection.browser_session_connected
                   ? "Đăng nhập lại TikTok Studio"
                   : "Đăng nhập TikTok Studio (Trình duyệt)"}

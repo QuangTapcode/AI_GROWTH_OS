@@ -71,6 +71,7 @@ export async function POST(
         accountHandle?: string;
         accountMask?: string;
         message?: string;
+        detail?: string;
         errorCode?: string;
       }>(args, { timeoutMs: 240_000 });
       const summary = await getTikTokConnectionSummary(params.workspace_id);
@@ -85,6 +86,7 @@ export async function POST(
         summary,
         message:
           parsed?.message ||
+          parsed?.detail ||
           res.stderr.trim() ||
           "Hoàn tất mở cửa sổ đăng nhập TikTok Studio.",
         errorCode: parsed?.errorCode,
