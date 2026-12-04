@@ -4,7 +4,14 @@ import { GoogleMapsSpecialistService } from "../../src/modules/gmaps/specialist"
 import { listReviews, replyToReview } from "../../src/modules/google/businessProfile";
 import { listDriveImages, parseDriveFolderId } from "../../src/modules/google/drive";
 import { DriveAssetIngestionService } from "../../src/modules/assets/drive";
-import { slotInstant, themeForDate, weekStartOf } from "../../src/modules/planner/calendar";
+import {
+  markAssetsUsedInSlot,
+  pickDistinctAssetsForSlot,
+  slotInstant,
+  themeForDate,
+  weekStartOf,
+  type AssetTrackerState,
+} from "../../src/modules/planner/calendar";
 import { composeText } from "../../src/modules/publisher/calendarPublisher";
 import { templateSummary, type DailyMetrics } from "../../src/modules/reports/dailyExecutive";
 import { plannedMembersAt } from "../../src/modules/communityGrowth/funnel";
@@ -238,5 +245,42 @@ describe("Dữ liệu quán minh họa (BA)", () => {
     expect(_note).toMatch(/MINH HỌA/);
     const parsed = merchantSettingsSchema.parse(settings);
     expect(parsed.menu!.every((m) => typeof m.price_vnd === "number")).toBe(true);
+  });
+
+  it("pickDistinctAssetsForSlot avoids duplicate assets in the same week and handles exhaustion cleanly", () => {
+    const assets = [
+      { id: "asset-1", dish_name: "Phở bò", flavor_notes: null, generated_caption: null, asset_type: "dish", used: 0 },
+      { id: "asset-2", dish_name: "Bún chả", flavor_notes: null, generated_caption: null, asset_type: "dish", used: 0 },
+    ];
+    const state: AssetTrackerState = {
+      usedInWeekGlobal: new Set(),
+      usedByChannel: new Map(),
+      usedByChannelThisWeek: new Map(),
+      usageCount: new Map(),
+      carouselSignatures: new Set(),
+    };
+
+    const pick1 = pickDistinctAssetsForSlot({ channel: "facebook", format: "photo_post", assets: 1 }, assets, state);
+    expect(pick1?.map((a) => a.id)).toEqual(["asset-1"]);
+    markAssetsUsedInSlot("facebook", pick1!, state);
+
+    const pick2 = pickDistinctAssetsForSlot({ channel: "facebook", format: "photo_post", assets: 1 }, assets, state);
+    expect(pick2?.map((a) => a.id)).toEqual(["asset-2"]);
+    markAssetsUsedInSlot("facebook", pick2!, state);
+
+    // 3rd photo slot on Facebook within the same week falls back to text-only ([]) instead of repeating asset-1
+    const pick3Fb = pickDistinctAssetsForSlot({ channel: "facebook", format: "photo_post", assets: 1 }, assets, state);
+    expect(pick3Fb).toEqual([]);
+
+    // Instagram photo slot requires a real photo and cannot reuse within the week -> null once IG exhausts pool
+    const ig1 = pickDistinctAssetsForSlot({ channel: "instagram", format: "photo_post", assets: 1 }, assets, state);
+    expect(ig1).toHaveLength(1);
+    markAssetsUsedInSlot("instagram", ig1!, state);
+    const ig2 = pickDistinctAssetsForSlot({ channel: "instagram", format: "photo_post", assets: 1 }, assets, state);
+    expect(ig2).toHaveLength(1);
+    expect(ig2![0].id).not.toBe(ig1![0].id);
+    markAssetsUsedInSlot("instagram", ig2!, state);
+    const ig3 = pickDistinctAssetsForSlot({ channel: "instagram", format: "photo_post", assets: 1 }, assets, state);
+    expect(ig3).toBeNull();
   });
 });

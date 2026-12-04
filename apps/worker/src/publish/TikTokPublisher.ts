@@ -30,8 +30,14 @@ export function resolveTikTokMediaPath(stored: string | undefined, uploadRoot = 
   if (parts.includes('..')) return stored;
   const [workspace, file] = parts.slice(-2);
   if (!/^[0-9a-f-]{36}$/i.test(workspace ?? '') || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file ?? '')) return stored;
-  const local = path.join(uploadRoot, workspace, file);
-  return fs.existsSync(local) ? local : stored;
+  const candidates = [
+    path.join(uploadRoot, workspace, file),
+    path.join(path.dirname(uploadRoot), 'apps', 'api', '.tiktok-uploads', workspace, file),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return stored;
 }
 
 /**
@@ -156,8 +162,13 @@ export class TikTokPublisher implements CmsPublisher {
           : `${title.slice(0, 2200 - suffix.length).trim()}${suffix}`;
     }
 
+    const useInboxMode = (process.env.TIKTOK_PUBLISH_MODE || '').trim().toLowerCase() === 'inbox' && hasFileUpload;
     const isImageMode = !hasFileUpload && req.mediaType === 'image';
-    const path = isImageMode ? '/v2/post/publish/content/init/' : '/v2/post/publish/video/init/';
+    const path = useInboxMode
+      ? '/v2/post/publish/inbox/video/init/'
+      : isImageMode
+        ? '/v2/post/publish/content/init/'
+        : '/v2/post/publish/video/init/';
 
     const postInfo: Record<string, unknown> = {
       title,
@@ -182,18 +193,21 @@ export class TikTokPublisher implements CmsPublisher {
           errorMessage: err instanceof Error ? err.message : 'Uploaded TikTok video file is empty.',
         };
       }
-      requestBody = {
-        post_info: {
-          ...postInfo,
-          video_cover_timestamp_ms: 1000,
-        },
-        source_info: {
-          source: 'FILE_UPLOAD',
-          video_size: chunkPlan.videoSize,
-          chunk_size: chunkPlan.chunkSize,
-          total_chunk_count: chunkPlan.totalChunkCount,
-        },
+      const sourceInfo = {
+        source: 'FILE_UPLOAD',
+        video_size: chunkPlan.videoSize,
+        chunk_size: chunkPlan.chunkSize,
+        total_chunk_count: chunkPlan.totalChunkCount,
       };
+      requestBody = useInboxMode
+        ? { source_info: sourceInfo }
+        : {
+            post_info: {
+              ...postInfo,
+              video_cover_timestamp_ms: 1000,
+            },
+            source_info: sourceInfo,
+          };
     } else if (isImageMode) {
       // Photo Mode (Direct Post Content)
       requestBody = {
@@ -224,7 +238,34 @@ export class TikTokPublisher implements CmsPublisher {
     }
 
     try {
-      const response = await this.request(path, requestBody, authOverride);
+      let response = await this.request(path, requestBody, authOverride);
+
+      // If Direct Post lacks `video.publish` scope on an unapproved app, automatically fall back to Inbox Upload
+      // (`video.upload`) when uploading a local file, so the rendered clip still lands in creator's TikTok Studio drafts.
+      if (
+        (!response.ok || typeof response.payload?.data?.publish_id !== 'string') &&
+        !useInboxMode &&
+        !isImageMode &&
+        hasFileUpload &&
+        chunkPlan &&
+        response.payload?.error?.code === 'scope_not_authorized'
+      ) {
+        const inboxResponse = await this.request(
+          '/v2/post/publish/inbox/video/init/',
+          {
+            source_info: {
+              source: 'FILE_UPLOAD',
+              video_size: chunkPlan.videoSize,
+              chunk_size: chunkPlan.chunkSize,
+              total_chunk_count: chunkPlan.totalChunkCount,
+            },
+          },
+          authOverride
+        );
+        if (inboxResponse.ok && typeof inboxResponse.payload?.data?.publish_id === 'string') {
+          response = inboxResponse;
+        }
+      }
 
       if (!response.ok || typeof response.payload?.data?.publish_id !== 'string') {
         // An app TikTok has not audited may only post privately; a manual pack would not help.
@@ -291,6 +332,15 @@ export class TikTokPublisher implements CmsPublisher {
 
         const uploadResult = await this.uploadFileChunks(req.mediaPath, uploadUrl, chunkPlan, publishId);
         if (uploadResult) return uploadResult;
+
+        const statusCheck = await this.pollPublishStatus(publishId, authOverride);
+        if (statusCheck.failed) return statusCheck.failed;
+        return {
+          success: true,
+          externalPostId: publishId,
+          ...(statusCheck.publishedUrl ? { publishedUrl: statusCheck.publishedUrl } : {}),
+          publishedAt: new Date(),
+        };
       }
 
       return { success: true, externalPostId: publishId, publishedAt: new Date() };
@@ -309,6 +359,7 @@ export class TikTokPublisher implements CmsPublisher {
     plan: { videoSize: number; chunkSize: number; totalChunkCount: number },
     publishId: string
   ): Promise<CmsPublishResult | null> {
+    const isMov = filePath.toLowerCase().endsWith('.mov');
     const timeoutMs = Number(process.env.TIKTOK_UPLOAD_TIMEOUT_MS || 120000);
     const fd = fs.openSync(filePath, 'r');
     try {
@@ -335,7 +386,7 @@ export class TikTokPublisher implements CmsPublisher {
         const chunkRes = await fetch(uploadUrl, {
           method: 'PUT',
           headers: {
-            'Content-Type': 'video/mp4',
+            'Content-Type': isMov ? 'video/quicktime' : 'video/mp4',
             'Content-Length': String(length),
             'Content-Range': `bytes ${start}-${endExclusive - 1}/${plan.videoSize}`,
           },
@@ -356,6 +407,33 @@ export class TikTokPublisher implements CmsPublisher {
       return null;
     } finally {
       fs.closeSync(fd);
+    }
+  }
+
+  private async pollPublishStatus(
+    publishId: string,
+    authOverride: CmsPublishRequest['authOverride']
+  ): Promise<{ failed?: CmsPublishResult; publishedUrl?: string }> {
+    if (process.env.TIKTOK_VERIFY_PUBLISH_STATUS === '0') return {};
+    try {
+      const response = await this.request('/v2/post/publish/status/fetch/', { publish_id: publishId }, authOverride);
+      if (!response.ok) return {};
+      const status = String(response.payload?.data?.status || '').toUpperCase();
+      if (status === 'FAILED') {
+        return {
+          failed: {
+            success: false,
+            externalPostId: publishId,
+            errorCode: 'TIKTOK_PUBLISH_FAILED',
+            errorMessage: String(response.payload?.data?.fail_reason || 'TikTok rejected the uploaded video'),
+          },
+        };
+      }
+      const postIds = response.payload?.data?.publicaly_available_post_id;
+      const firstId = Array.isArray(postIds) && postIds.length > 0 ? String(postIds[0]) : undefined;
+      return firstId ? { publishedUrl: `https://www.tiktok.com/video/${firstId}` } : {};
+    } catch {
+      return {};
     }
   }
 

@@ -62,6 +62,18 @@ def fetch_background_image(image_url: str | None) -> Image.Image | None:
     if not image_url or not isinstance(image_url, str):
         return None
     trimmed = image_url.strip()
+    if trimmed.startswith("file://"):
+        local_candidate = urllib.request.url2pathname(urllib.parse.urlparse(trimmed).path)
+        if os.path.isfile(local_candidate):
+            try:
+                return ImageOps.exif_transpose(Image.open(local_candidate)).convert("RGB")
+            except Exception:
+                return None
+    if os.path.isfile(trimmed):
+        try:
+            return ImageOps.exif_transpose(Image.open(trimmed)).convert("RGB")
+        except Exception:
+            return None
     parsed = urllib.parse.urlparse(trimmed)
     if parsed.scheme not in ("http", "https"):
         return None
@@ -75,7 +87,7 @@ def fetch_background_image(image_url: str | None) -> Image.Image | None:
         )
         with urllib.request.urlopen(req, timeout=12) as resp:
             data = resp.read(15 * 1024 * 1024)
-        img = Image.open(io.BytesIO(data)).convert("RGB")
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
         return img
     except Exception:
         return None
@@ -148,7 +160,7 @@ def build_overlay(title: str, hook: str, cta: str) -> Image.Image:
 
 
 def main() -> int:
-    raw = sys.stdin.read()
+    raw = sys.stdin.buffer.read().decode("utf-8")
     payload = json.loads(raw)
     output_path = Path(payload["output_path"])
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -158,6 +170,7 @@ def main() -> int:
     hook = str(payload.get("hook") or "").strip()
     cta = str(payload.get("cta") or "").strip()
     image_url = payload.get("image_url")
+    music_path = payload.get("music_path")
 
     bg_raw = fetch_background_image(image_url)
     scale_w = int(WIDTH * 1.12)
@@ -170,6 +183,14 @@ def main() -> int:
 
     overlay = build_overlay(title=title, hook=hook, cta=cta)
     ffmpeg_exe = resolve_ffmpeg()
+
+    has_music = isinstance(music_path, str) and bool(music_path.strip()) and os.path.isfile(music_path.strip())
+    audio_in = (
+        ["-stream_loop", "-1", "-i", music_path.strip()]
+        if has_music
+        else ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+    )
+    fade_filter = f"afade=t=out:st={max(0.0, DURATION_SECONDS - 1.5):.2f}:d=1.5"
 
     cmd = [
         ffmpeg_exe,
@@ -188,15 +209,32 @@ def main() -> int:
         str(FPS),
         "-i",
         "-",
-        "-an",
+        *audio_in,
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-t",
+        f"{DURATION_SECONDS:.2f}",
+        "-af",
+        fade_filter,
         "-c:v",
         "libx264",
+        "-profile:v",
+        "high",
+        "-level",
+        "4.1",
         "-preset",
         "veryfast",
         "-crf",
         "24",
         "-pix_fmt",
         "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-shortest",
         "-movflags",
         "+faststart",
         str(tmp_path),

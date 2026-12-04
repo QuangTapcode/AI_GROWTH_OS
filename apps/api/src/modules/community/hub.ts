@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import type { Pool, PoolClient } from 'pg';
+import defaultPool from '../../lib/db';
 import { canonicalJson, sha256Hex } from '../../lib/hash';
 import { planSchema } from '../campaignPlans/schemas';
 import { getWorkspaceConnectionStatus } from '../integrations/stubs';
@@ -14,6 +15,7 @@ import {
   getTikTokConnectionSummary,
   validatePrivacyLevel,
 } from '../integrations/tiktok';
+import { hasTikTokBotSessionSync, runTikTokBotCommand } from '../integrations/tiktokBotProcess';
 import { publishSeoArtifact } from '../site/publish';
 import { processReceivedCommunityMessages } from './service';
 import {
@@ -379,6 +381,73 @@ export function getDiscussionImageAssets(workspaceId: string): PlaybookAsset[] {
   return getPlaybookImageAssets(workspaceId).slice(27, 32);
 }
 
+/**
+ * Extended topic & discussion photo pools (44 additional live-verified distinct Unsplash URLs,
+ * indices 33..76, 0% overlap with assets 1..32) so hubs with >27 articles or >5 discussions
+ * never repeat images across posts.
+ */
+export function getExtendedTopicImageAssets(workspaceId: string): PlaybookAsset[] {
+  return [
+    makeAsset(workspaceId, 33, 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Snorkeling & Island Water Activities Coastal Vietnam', ['beach', 'island', 'water', 'snorkeling', 'coast'], 'ext-topic-beach-activities'),
+    makeAsset(workspaceId, 34, 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Modern Serviced Apartment Interior Da Nang Expat Housing', ['serviced apartment', 'interior', 'condo', 'living'], 'ext-topic-modern-apartment'),
+    makeAsset(workspaceId, 35, 'https://images.unsplash.com/photo-1596422846543-75c6fc197f07?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Southeast Asia Urban Skyline and Evening Travel Culture', ['city', 'skyline', 'urban', 'nightlife'], 'ext-topic-city-skyline'),
+    makeAsset(workspaceId, 36, 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Traditional Local Cuisine Spread Table Dining Experience', ['dining', 'local cuisine', 'restaurant', 'dishes'], 'ext-topic-local-dining'),
+    makeAsset(workspaceId, 37, 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Neighborhood Restaurant Street Cafe Atmosphere Evening', ['street cafe', 'neighborhood dining', 'bistro'], 'ext-topic-street-bistro'),
+    makeAsset(workspaceId, 38, 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Vietnamese Morning Coffee Ritual Latte Cafe Table', ['coffee', 'cafe culture', 'morning', 'latte'], 'ext-topic-coffee-ritual'),
+    makeAsset(workspaceId, 39, 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Work Friendly Coffee Shop Interior Quiet Study Corner', ['cafe workspace', 'wifi cafe', 'study'], 'ext-topic-work-cafe'),
+    makeAsset(workspaceId, 40, 'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Scenic Mountain Lake Boat Exploration Scenic Route', ['nature', 'boat', 'mountain', 'scenic route'], 'ext-topic-scenic-lake'),
+    makeAsset(workspaceId, 41, 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Scenic Coastal Highway Road Trip Open Road Travel', ['road trip', 'highway', 'itinerary', 'route'], 'ext-topic-road-trip'),
+    makeAsset(workspaceId, 42, 'https://images.unsplash.com/photo-1500835556837-99ac94a94552?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Commercial Flight Wing Above Clouds International Travel', ['flight', 'aviation', 'airline', 'arrival'], 'ext-topic-flight-clouds'),
+    makeAsset(workspaceId, 43, 'https://images.unsplash.com/photo-1530789253388-582c481c54b0?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Adventure Traveler Exploring Mountain Pass Heritage Trail', ['explorer', 'trail', 'backpacking', 'adventure'], 'ext-topic-mountain-trail'),
+    makeAsset(workspaceId, 44, 'https://images.unsplash.com/photo-1503220317375-aaad61436b1b?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Solo Traveler Standing with Backpack Mountain Mist View', ['solo travel', 'backpacker', 'journey'], 'ext-topic-solo-travel'),
+    makeAsset(workspaceId, 45, 'https://images.unsplash.com/photo-1527631746610-bca00a040d60?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Cultural Alleyway Exploration Walking Tour Southeast Asia', ['walking tour', 'culture', 'streets', 'alley'], 'ext-topic-alley-exploration'),
+    makeAsset(workspaceId, 46, 'https://images.unsplash.com/photo-1539635278303-d4002c07eae3?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Group of Travelers Sharing Map Coastal Sunset Moment', ['group travel', 'companions', 'sunset'], 'ext-topic-travel-group'),
+    makeAsset(workspaceId, 47, 'https://images.unsplash.com/photo-1498654896293-37aacf113fd9?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Vibrant Night Market Gathering Food Court Lantern Glow', ['night market', 'street food', 'gathering'], 'ext-topic-night-market'),
+    makeAsset(workspaceId, 48, 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Casual Weekend Comfort Food Flatlay Fresh Herbs', ['weekend food', 'flatlay', 'dinner'], 'ext-topic-comfort-food'),
+    makeAsset(workspaceId, 49, 'https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Fresh Healthy Bowl Market Ingredients Culinary Guide', ['healthy', 'fresh bowl', 'market'], 'ext-topic-fresh-bowl'),
+    makeAsset(workspaceId, 50, 'https://images.unsplash.com/photo-1567620905732-2d1ec7ab7445?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Artisan Breakfast Brunch Plate Cafe Morning Experience', ['breakfast', 'brunch', 'morning meal'], 'ext-topic-breakfast-cafe'),
+    makeAsset(workspaceId, 51, 'https://images.unsplash.com/photo-1551218808-94e220e084d2?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Chef Cooking Fresh Local Meal Street Kitchen Counter', ['kitchen', 'cooking', 'local chef'], 'ext-topic-street-kitchen'),
+    makeAsset(workspaceId, 52, 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Remote Professionals Collaborating Laptop Cafe Desk', ['collaboration', 'coworking', 'nomads'], 'ext-topic-nomad-team'),
+    makeAsset(workspaceId, 53, 'https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Digital Productivity Technology Workspace Overhead View', ['productivity', 'digital', 'workspace'], 'ext-topic-digital-work'),
+    makeAsset(workspaceId, 54, 'https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Bright Contemporary Shared Office Desk Daylight', ['office', 'coworking space', 'desk'], 'ext-topic-shared-office'),
+    makeAsset(workspaceId, 55, 'https://images.unsplash.com/photo-1499750310107-5fef28a66643?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Laptop Planning Travel Notes Coffee Notebook Table', ['planning', 'notebook', 'checklist'], 'ext-topic-laptop-notes'),
+    makeAsset(workspaceId, 56, 'https://images.unsplash.com/photo-1486312338219-ce68d2c6f44d?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Typing Online Application Portal Form on Laptop', ['application', 'online portal', 'evisa'], 'ext-topic-online-form'),
+    makeAsset(workspaceId, 57, 'https://images.unsplash.com/photo-1560185007-cde436f6a40d?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Furnished Living Room Condo Balcony Long Term Stay', ['living room', 'long term rental', 'condo'], 'ext-topic-condo-living'),
+    makeAsset(workspaceId, 58, 'https://images.unsplash.com/photo-1560448075-bb485b067938?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Bright Cozy Residence Bedroom Tour Relocation Stay', ['bedroom', 'residence', 'relocation'], 'ext-topic-bedroom-stay'),
+    makeAsset(workspaceId, 59, 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Residential Villa Neighborhood Pool Architecture Vietnam', ['villa', 'neighborhood', 'housing'], 'ext-topic-villa-housing'),
+    makeAsset(workspaceId, 60, 'https://images.unsplash.com/photo-1484154218962-a197022b5858?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Kitchen Counter Apartment Inspection Utilities Check', ['utilities', 'kitchen', 'inspection'], 'ext-topic-apartment-kitchen'),
+  ];
+}
+
+export function getExtendedDiscussionImageAssets(workspaceId: string): PlaybookAsset[] {
+  return [
+    makeAsset(workspaceId, 61, 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Community Meetup Dinner Gathering Local Expats', ['discussion-meetup', 'dinner', 'meetup'], 'discussion-meetup'),
+    makeAsset(workspaceId, 62, 'https://images.unsplash.com/photo-1559339352-11d035aa65de?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Evening Cafe Networking Terrace Chat Da Nang', ['discussion-cafe', 'terrace', 'networking'], 'discussion-cafe'),
+    makeAsset(workspaceId, 63, 'https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Cozy Evening Hangout Spot Local Recommendations', ['discussion-hangout', 'evening', 'recs'], 'discussion-hangout'),
+    makeAsset(workspaceId, 64, 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Friends Sharing Morning Coffee Q&A Conversation', ['discussion-coffee', 'morning chat'], 'discussion-coffee'),
+    makeAsset(workspaceId, 65, 'https://images.unsplash.com/photo-1521017432531-fbd92d768814?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Creative Coffee Bar Community Lounge Study Session', ['discussion-lounge', 'study'], 'discussion-lounge'),
+    makeAsset(workspaceId, 66, 'https://images.unsplash.com/photo-1515823064-d6e0c04616a7?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Afternoon Tea Break Conversation Travel Tips', ['discussion-tea', 'afternoon'], 'discussion-tea'),
+    makeAsset(workspaceId, 67, 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Remote Community Group Collaborating Over Laptops', ['discussion-community-work', 'group work'], 'discussion-community-work'),
+    makeAsset(workspaceId, 68, 'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Workshop Brainstorming Local Insights Discussion', ['discussion-workshop', 'insights'], 'discussion-workshop'),
+    makeAsset(workspaceId, 69, 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Helping Newcomers Compare Options Laptop Discussion', ['discussion-onboarding', 'help'], 'discussion-onboarding'),
+    makeAsset(workspaceId, 70, 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Coworking Event Space Open Q&A Desk', ['discussion-coworking-event', 'open event'], 'discussion-coworking-event'),
+    makeAsset(workspaceId, 71, 'https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Planning Weekend Trip Board Community Notes', ['discussion-trip-plan', 'weekend'], 'discussion-trip-plan'),
+    makeAsset(workspaceId, 72, 'https://images.unsplash.com/photo-1515378791036-0648a3ef77b2?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Checking Visa Documents Quiet Desk Preparation', ['discussion-visa', 'documents'], 'discussion-visa'),
+    makeAsset(workspaceId, 73, 'https://images.unsplash.com/photo-1505691938895-1758d7feb511?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Apartment Sofa Living Room Expat Experience Thread', ['discussion-sofa', 'apartment chat'], 'discussion-sofa'),
+    makeAsset(workspaceId, 74, 'https://images.unsplash.com/photo-1524758631624-e2822e304c36?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Minimal Home Setup Interior Design Feedback', ['discussion-setup', 'minimal'], 'discussion-setup'),
+    makeAsset(workspaceId, 75, 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Sunny Apartment Window Rent Review Thread', ['discussion-rent', 'window'], 'discussion-rent'),
+    makeAsset(workspaceId, 76, 'https://images.unsplash.com/photo-1493809842364-78817add7ffb?auto=format&fit=crop&w=1200&q=80', 'Unsplash - Studio Living Room Lighting Tour Discussion', ['discussion-studio', 'studio tour'], 'discussion-studio'),
+  ];
+}
+
+export function getAllDistinctTopicAssets(workspaceId: string): PlaybookAsset[] {
+  return [...getTopicImageAssets(workspaceId), ...getExtendedTopicImageAssets(workspaceId)];
+}
+
+export function getAllDistinctDiscussionAssets(workspaceId: string): PlaybookAsset[] {
+  return [...getDiscussionImageAssets(workspaceId), ...getExtendedDiscussionImageAssets(workspaceId)];
+}
+
 export const PLAYBOOK_OFFERS = [
   'apartment',
   'accommodation',
@@ -420,39 +489,53 @@ export function matchAssetForTopic(
   assets: PlaybookAsset[],
   usedUrls: Set<string> = new Set(),
   sourceUrl?: string,
+  overflowAssets?: PlaybookAsset[],
 ): PlaybookAsset {
   const lower = titleOrSlug.toLowerCase();
   const slugPart = sourceUrl ? sourceUrl.split('/').pop()?.toLowerCase() ?? '' : '';
 
-  // 1. Direct 1-to-1 slug match if available and not used
-  if (slugPart) {
-    const exactBySlug = assets.find((a) => a.match_slug === slugPart && !usedUrls.has(a.url));
-    if (exactBySlug) return exactBySlug;
-    const partialBySlug = assets.find(
-      (a) => a.match_slug && (slugPart.includes(a.match_slug) || a.match_slug.includes(slugPart)) && !usedUrls.has(a.url),
-    );
-    if (partialBySlug) return partialBySlug;
-  }
+  const pickBest = (pool: PlaybookAsset[], allowUsedFallback: boolean): PlaybookAsset | undefined => {
+    if (!pool.length) return undefined;
+    // 1. Direct 1-to-1 slug match if available and not used
+    if (slugPart) {
+      const exactBySlug = pool.find((a) => a.match_slug === slugPart && !usedUrls.has(a.url));
+      if (exactBySlug) return exactBySlug;
+      const partialBySlug = pool.find(
+        (a) => a.match_slug && (slugPart.includes(a.match_slug) || a.match_slug.includes(slugPart)) && !usedUrls.has(a.url),
+      );
+      if (partialBySlug) return partialBySlug;
+    }
 
-  // 2. Score by multi-word phrase hits first, then single tag hits (with word boundaries for short ASCII tags)
-  const scored = assets.map((asset, idx) => {
-    const phraseHits = asset.topic_tags.filter((tag) => tag.includes(' ') && matchesTagInText(lower, tag)).length;
-    const singleHits = asset.topic_tags.filter((tag) => !tag.includes(' ') && matchesTagInText(lower, tag)).length;
-    const attrWords = asset.attribution
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3 && !['unsplash', 'vietnam', 'guide', 'complete', 'what', 'when', 'which'].includes(w));
-    const attrHits = attrWords.filter((w) => matchesTagInText(lower, w)).length;
-    const isUsed = usedUrls.has(asset.url) ? 1 : 0;
-    return { asset, score: phraseHits * 50 + singleHits * 15 + attrHits * 4, isUsed, idx };
-  });
+    // 2. Score by multi-word phrase hits first, then single tag hits (with word boundaries for short ASCII tags)
+    const scored = pool.map((asset, idx) => {
+      const phraseHits = asset.topic_tags.filter((tag) => tag.includes(' ') && matchesTagInText(lower, tag)).length;
+      const singleHits = asset.topic_tags.filter((tag) => !tag.includes(' ') && matchesTagInText(lower, tag)).length;
+      const attrWords = asset.attribution
+        .toLowerCase()
+        .split(/\W+/)
+        .filter((w) => w.length > 3 && !['unsplash', 'vietnam', 'guide', 'complete', 'what', 'when', 'which'].includes(w));
+      const attrHits = attrWords.filter((w) => matchesTagInText(lower, w)).length;
+      const isUsed = usedUrls.has(asset.url) ? 1 : 0;
+      return { asset, score: phraseHits * 50 + singleHits * 15 + attrHits * 4, isUsed, idx };
+    });
 
-  scored.sort((a, b) => {
-    if (a.isUsed !== b.isUsed) return a.isUsed - b.isUsed;
-    if (b.score !== a.score) return b.score - a.score;
-    return a.idx - b.idx;
-  });
-  return scored[0]?.asset ?? assets[0];
+    scored.sort((a, b) => {
+      if (a.isUsed !== b.isUsed) return a.isUsed - b.isUsed;
+      if (b.score !== a.score) return b.score - a.score;
+      return a.idx - b.idx;
+    });
+    const best = scored[0];
+    if (!best) return undefined;
+    if (!allowUsedFallback && best.isUsed === 1) return undefined;
+    return best.asset;
+  };
+
+  return (
+    pickBest(assets, false) ??
+    (overflowAssets?.length ? pickBest(overflowAssets, false) : undefined) ??
+    pickBest(assets, true) ??
+    assets[0]
+  );
 }
 
 export function classifyMemberInterests(text: string): {
@@ -685,6 +768,12 @@ export interface CommunityGroupProfile {
   total_comments?: number;
   total_shares?: number;
   total_engagement?: number;
+  growth_series?: {
+    date: string;
+    members: number;
+    cumulative_posts: number;
+    engagement: number;
+  }[];
   created_at: string;
   updated_at: string;
 }
@@ -1107,20 +1196,31 @@ export class CommunityHubService {
     communityName: string,
     db: Pool | PoolClient = this.pool,
   ): Promise<string | null> {
-    const existing = (
+    const rows = (
       await db.query<{ id: string; channel_identifier: string | null; display_name: string | null }>(
-        "SELECT id, channel_identifier, display_name FROM channels WHERE workspace_id = $1 AND platform_name = 'facebook_group' ORDER BY created_at LIMIT 1",
+        "SELECT id, channel_identifier, display_name FROM channels WHERE workspace_id = $1 AND platform_name = 'facebook_group' ORDER BY created_at ASC LIMIT 20",
         [workspaceId],
       )
-    ).rows[0];
-    if (existing) {
-      if (existing.channel_identifier !== groupUrl || existing.display_name !== communityName) {
+    ).rows;
+    const exact = rows.find(
+      (r) => Boolean(r.channel_identifier?.trim()) && isGroupUrlMatch(r.channel_identifier, groupUrl),
+    );
+    if (exact) {
+      if (exact.channel_identifier !== groupUrl || exact.display_name !== communityName) {
         await db.query(
           'UPDATE channels SET display_name = $2, channel_identifier = $3 WHERE id = $1 AND workspace_id = $4',
-          [existing.id, communityName, groupUrl, workspaceId],
+          [exact.id, communityName, groupUrl, workspaceId],
         );
       }
-      return existing.id;
+      return exact.id;
+    }
+    const emptyChannel = rows.find((r) => !r.channel_identifier?.trim());
+    if (emptyChannel) {
+      await db.query(
+        'UPDATE channels SET display_name = $2, channel_identifier = $3 WHERE id = $1 AND workspace_id = $4',
+        [emptyChannel.id, communityName, groupUrl, workspaceId],
+      );
+      return emptyChannel.id;
     }
     const created = (
       await db.query<{ id: string }>(
@@ -1160,7 +1260,7 @@ export class CommunityHubService {
                WHERE pj2.workspace_id = $1
                  AND pj2.channel_id = $2
                  AND pj2.artifact_id = j.artifact_id
-                 AND pj2.status IN ('scheduled', 'publishing')
+                 AND pj2.status IN ('scheduled', 'publishing', 'published')
             )
          RETURNING j.id`,
         [workspaceId, groupChannelId, groupUrl],
@@ -1198,7 +1298,7 @@ export class CommunityHubService {
              WHERE pj2.workspace_id = $1
                AND pj2.channel_id = $2
                AND pj2.artifact_id = j.artifact_id
-               AND pj2.status IN ('scheduled', 'publishing')
+               AND pj2.status IN ('scheduled', 'publishing', 'published')
           )`,
       [workspaceId, groupChannelId],
     );
@@ -1619,7 +1719,7 @@ export class CommunityHubService {
     const settings = activeSettings ?? (await this.getCommunitySettings(workspaceId));
     await this.ensureGroupProfilesInitialized(workspaceId, settings);
     try {
-      const [profileRows, groupPostRows, jobRows, inviteRows, metricRows] = await Promise.all([
+      const [profileRows, groupPostRows, jobRows, inviteRows, metricRows, memberSnapRows, engSnapRows] = await Promise.all([
         this.pool.query<{
           id: string;
           workspace_id: string;
@@ -1648,14 +1748,14 @@ export class CommunityHubService {
             ORDER BY CASE WHEN group_url = $2 THEN 0 ELSE 1 END, created_at ASC`,
           [workspaceId, PRIMARY_LEGACY_GROUP_URL],
         ),
-        this.pool.query<{ source_id: string | null; post_title: string; group_url: string; status: string }>(
-          `SELECT source_id, post_title, group_url, status
+        this.pool.query<{ source_id: string | null; post_title: string; group_url: string; status: string; published_at?: Date | null }>(
+          `SELECT source_id, post_title, group_url, status, published_at
              FROM community_group_posts
             WHERE workspace_id = $1`,
           [workspaceId],
         ),
-        this.pool.query<{ source_id: string | null; utm_url: string | null; status: string }>(
-          `SELECT a.evidence->0->>'source_id' AS source_id, j.utm_url, j.status
+        this.pool.query<{ source_id: string | null; utm_url: string | null; status: string; published_at?: Date | null }>(
+          `SELECT a.evidence->0->>'source_id' AS source_id, j.utm_url, j.status, j.published_at
              FROM publishing_jobs j
              JOIN channels ch ON ch.id = j.channel_id
              JOIN content_artifacts a ON a.id = j.artifact_id
@@ -1676,7 +1776,34 @@ export class CommunityHubService {
             [workspaceId],
           )
           .catch(() => ({ rows: [] as { channel: string; post_url: string | null; likes_count: number; comments_count: number; shares_count: number }[] })),
+        this.pool
+          .query<{ group_url: string | null; group_member_count: number; captured_at: Date | string }>(
+            `SELECT group_url, group_member_count, captured_at
+               FROM community_member_snapshots
+              WHERE workspace_id = $1
+              ORDER BY captured_at ASC`,
+            [workspaceId],
+          )
+          .catch(() => ({ rows: [] as { group_url: string | null; group_member_count: number; captured_at: Date | string }[] })),
+        this.pool
+          .query<{ group_url: string | null; total_likes: number; total_comments: number; total_shares: number; captured_at: Date | string }>(
+            `SELECT group_url, total_likes, total_comments, total_shares, captured_at
+               FROM community_post_metric_snapshots
+              WHERE workspace_id = $1
+              ORDER BY captured_at ASC`,
+            [workspaceId],
+          )
+          .catch(() => ({ rows: [] as { group_url: string | null; total_likes: number; total_comments: number; total_shares: number; captured_at: Date | string }[] })),
       ]);
+
+      const toVnDateIso = (val?: Date | string | null): string | null => {
+        if (!val) return null;
+        const d = val instanceof Date ? val : new Date(val);
+        if (Number.isNaN(d.getTime())) return null;
+        const vn = new Date(d.getTime() + 7 * 3600_000);
+        return `${vn.getUTCFullYear()}-${String(vn.getUTCMonth() + 1).padStart(2, '0')}-${String(vn.getUTCDate()).padStart(2, '0')}`;
+      };
+      const todayVnIso = toVnDateIso(new Date()) ?? new Date().toISOString().slice(0, 10);
 
       const sevenDaysAgoMs = Date.now() - 7 * 86_400_000;
 
@@ -1685,16 +1812,22 @@ export class CommunityHubService {
         const isActive = isGroupUrlMatch(p.group_url, settings.group_url);
         const pubSources = new Set<string>();
         const schedSources = new Set<string>();
+        const postDatesByKey = new Map<string, string>();
 
         for (const gp of groupPostRows.rows) {
           if (gp.status === 'published' && isGroupUrlMatch(gp.group_url, p.group_url)) {
-            pubSources.add(gp.source_id || gp.post_title.toLowerCase());
+            const key = gp.source_id || gp.post_title.toLowerCase();
+            pubSources.add(key);
+            const dIso = toVnDateIso(gp.published_at);
+            if (dIso && !postDatesByKey.has(key)) postDatesByKey.set(key, dIso);
           }
         }
         for (const jb of jobRows.rows) {
           if (!jb.source_id) continue;
           if (jb.status === 'published' && isGroupUrlMatch(jb.utm_url, p.group_url)) {
             pubSources.add(jb.source_id);
+            const dIso = toVnDateIso(jb.published_at);
+            if (dIso && !postDatesByKey.has(jb.source_id)) postDatesByKey.set(jb.source_id, dIso);
           } else if (
             (jb.status === 'scheduled' || jb.status === 'publishing') &&
             isGroupUrlMatch(jb.utm_url, p.group_url) &&
@@ -1737,6 +1870,61 @@ export class CommunityHubService {
             ? p.tracking_start_date.toISOString().slice(0, 10)
             : String(p.tracking_start_date || '2026-11-30').slice(0, 10);
 
+        const currentMemVal = isActive ? settings.group_member_count : Number(p.group_member_count ?? 1);
+        const baselineMemVal = Number(p.baseline_member_count ?? (isLegacy ? 5 : 1));
+        const totalEngVal = likesTotal + commentsTotal + sharesTotal;
+
+        const memberByDate = new Map<string, number>();
+        memberByDate.set(startDateStr, baselineMemVal);
+        for (const snap of memberSnapRows.rows) {
+          if (isGroupUrlMatch(snap.group_url, p.group_url)) {
+            const dIso = toVnDateIso(snap.captured_at);
+            if (dIso) memberByDate.set(dIso, Number(snap.group_member_count || baselineMemVal));
+          }
+        }
+        memberByDate.set(todayVnIso, currentMemVal);
+
+        const engByDate = new Map<string, number>();
+        engByDate.set(startDateStr, 0);
+        for (const snap of engSnapRows.rows) {
+          if (isGroupUrlMatch(snap.group_url, p.group_url)) {
+            const dIso = toVnDateIso(snap.captured_at);
+            if (dIso) {
+              engByDate.set(
+                dIso,
+                Number(snap.total_likes || 0) + Number(snap.total_comments || 0) + Number(snap.total_shares || 0),
+              );
+            }
+          }
+        }
+        engByDate.set(todayVnIso, totalEngVal);
+
+        const postsAddedOnDate = new Map<string, number>();
+        for (const dIso of postDatesByKey.values()) {
+          postsAddedOnDate.set(dIso, (postsAddedOnDate.get(dIso) ?? 0) + 1);
+        }
+
+        const allDates = Array.from(
+          new Set<string>([startDateStr, todayVnIso, ...memberByDate.keys(), ...engByDate.keys(), ...postsAddedOnDate.keys()]),
+        )
+          .filter((d) => d >= startDateStr && d <= todayVnIso)
+          .sort();
+
+        let lastMem = baselineMemVal;
+        let lastEng = 0;
+        let cumPosts = 0;
+        const growthSeries = allDates.map((date) => {
+          if (memberByDate.has(date)) lastMem = memberByDate.get(date)!;
+          if (engByDate.has(date)) lastEng = engByDate.get(date)!;
+          cumPosts += postsAddedOnDate.get(date) ?? 0;
+          return {
+            date,
+            members: lastMem,
+            cumulative_posts: date === todayVnIso ? Math.max(cumPosts, pubSources.size) : cumPosts,
+            engagement: lastEng,
+          };
+        });
+
         return {
           id: p.id,
           workspace_id: p.workspace_id,
@@ -1744,8 +1932,8 @@ export class CommunityHubService {
           community_name: isActive ? settings.community_name : p.community_name,
           publish_target: normalizePublishTarget(isActive ? settings.publish_target : p.publish_target),
           positioning: isActive ? settings.positioning : p.positioning,
-          group_member_count: isActive ? settings.group_member_count : Number(p.group_member_count ?? 1),
-          baseline_member_count: Number(p.baseline_member_count ?? (isLegacy ? 5 : 1)),
+          group_member_count: currentMemVal,
+          baseline_member_count: baselineMemVal,
           week1_target: isActive ? settings.week1_target : Number(p.week1_target ?? 10),
           week2_target: isActive ? settings.week2_target : Number(p.week2_target ?? 20),
           week3_target: isActive ? settings.week3_target : Number(p.week3_target ?? 35),
@@ -1762,7 +1950,8 @@ export class CommunityHubService {
           total_likes: likesTotal,
           total_comments: commentsTotal,
           total_shares: sharesTotal,
-          total_engagement: likesTotal + commentsTotal + sharesTotal,
+          total_engagement: totalEngVal,
+          growth_series: growthSeries,
           created_at: p.created_at instanceof Date ? p.created_at.toISOString() : String(p.created_at),
           updated_at: p.updated_at instanceof Date ? p.updated_at.toISOString() : String(p.updated_at),
         };
@@ -2205,7 +2394,10 @@ export class CommunityHubService {
       await this.pool.query('DELETE FROM community_hub_discussions WHERE workspace_id = $1', [workspaceId]);
     }
 
-    const all30Assets = getPlaybookImageAssets(workspaceId).map(({ topic_tags, match_slug, ...rest }) => rest);
+    const allDistinctAssets = [
+      ...getAllDistinctTopicAssets(workspaceId),
+      ...getAllDistinctDiscussionAssets(workspaceId),
+    ].map(({ topic_tags, match_slug, ...rest }) => rest);
 
     // The hub only supplies post illustrations to the current context. It never rewrites the owner's
     // business profile, growth goal or the pinned profile/goal, and never writes search signals:
@@ -2216,10 +2408,10 @@ export class CommunityHubService {
         [workspaceId],
       )
     ).rows[0];
-    if (currentCtx && (Array.isArray(currentCtx.assets) ? currentCtx.assets.length : 0) < all30Assets.length) {
+    if (currentCtx && (Array.isArray(currentCtx.assets) ? currentCtx.assets.length : 0) < allDistinctAssets.length) {
       await this.pool.query(
         'UPDATE knowledge_contexts SET assets = $2::jsonb WHERE workspace_id = $1 AND snapshot_id = $3',
-        [workspaceId, JSON.stringify(all30Assets), currentCtx.snapshot_id],
+        [workspaceId, JSON.stringify(allDistinctAssets), currentCtx.snapshot_id],
       );
     }
 
@@ -2233,32 +2425,97 @@ export class CommunityHubService {
   }
 
   /**
+   * Collects every image URL already used across posts, artifacts, discussions, and TikTok videos
+   * in this workspace (optionally excluding items belonging to `excludeSourceId` so a single topic
+   * can keep its own assigned photo).
+   */
+  private async collectUsedWorkspaceImageUrls(
+    workspaceId: string,
+    excludeSourceId?: string,
+  ): Promise<Set<string>> {
+    const used = new Set<string>();
+    const addUrl = (raw: unknown) => {
+      if (typeof raw === 'string' && raw.trim()) {
+        used.add(raw.trim());
+      }
+    };
+
+    const [jobImgs, artImgs, grpImgs, discImgs, ttImgs] = await Promise.all([
+      this.pool
+        .query<{ url: string | null }>(
+          `SELECT DISTINCT COALESCE(
+                    NULLIF(j.media_url, ''),
+                    a.payload->'result'->'image_assets'->0->>'url',
+                    a.payload->'result'->'generated_image'->>'url'
+                  ) AS url
+             FROM publishing_jobs j
+             LEFT JOIN content_artifacts a ON a.id = j.artifact_id
+            WHERE j.workspace_id = $1
+              AND j.status IN ('published', 'scheduled', 'publishing')
+              AND ($2::text IS NULL OR COALESCE(a.evidence->0->>'source_id', '') <> $2::text)`,
+          [workspaceId, excludeSourceId ?? null],
+        )
+        .catch(() => ({ rows: [] as { url: string | null }[] })),
+      this.pool
+        .query<{ url: string | null }>(
+          `SELECT DISTINCT COALESCE(
+                    a.payload->'result'->'image_assets'->0->>'url',
+                    a.payload->'result'->'generated_image'->>'url'
+                  ) AS url
+             FROM content_artifacts a
+            WHERE a.workspace_id = $1
+              AND a.role = 'content'
+              AND ($2::text IS NULL OR COALESCE(a.evidence->0->>'source_id', '') <> $2::text)`,
+          [workspaceId, excludeSourceId ?? null],
+        )
+        .catch(() => ({ rows: [] as { url: string | null }[] })),
+      this.pool
+        .query<{ url: string | null }>(
+          `SELECT DISTINCT image_url AS url
+             FROM community_group_posts
+            WHERE workspace_id = $1
+              AND status IN ('published', 'scheduled', 'pending')
+              AND image_url IS NOT NULL
+              AND ($2::text IS NULL OR COALESCE(source_id::text, '') <> $2::text)`,
+          [workspaceId, excludeSourceId ?? null],
+        )
+        .catch(() => ({ rows: [] as { url: string | null }[] })),
+      this.pool
+        .query<{ url: string | null }>(
+          `SELECT DISTINCT image_url AS url
+             FROM community_hub_discussions
+            WHERE workspace_id = $1 AND image_url IS NOT NULL`,
+          [workspaceId],
+        )
+        .catch(() => ({ rows: [] as { url: string | null }[] })),
+      this.pool
+        .query<{ url: string | null }>(
+          `SELECT DISTINCT media_url AS url
+             FROM tiktok_videos
+            WHERE workspace_id = $1
+              AND status IN ('published', 'scheduled', 'publishing', 'ready')
+              AND media_url IS NOT NULL
+              AND ($2::text IS NULL OR COALESCE(source_artifact_id::text, '') <> $2::text)`,
+          [workspaceId, excludeSourceId ?? null],
+        )
+        .catch(() => ({ rows: [] as { url: string | null }[] })),
+    ]);
+
+    for (const rows of [jobImgs.rows, artImgs.rows, grpImgs.rows, discImgs.rows, ttImgs.rows]) {
+      for (const r of rows) addUrl(r.url);
+    }
+    return used;
+  }
+
+  /**
    * Ensures every discussion thread and every content artifact in the database has a 100% unique,
    * topic-matched image URL with zero overlap across discussions or articles.
    */
   private async deduplicateExistingDiscussionAndArtifactImages(workspaceId: string): Promise<void> {
-    const discAssets = getDiscussionImageAssets(workspaceId);
-    const discRows = (
-      await this.pool.query<{ id: string; image_url: string | null }>(
-        'SELECT id, image_url FROM community_hub_discussions WHERE workspace_id = $1 ORDER BY created_at ASC',
-        [workspaceId],
-      )
-    ).rows;
-
-    const usedDiscUrls = new Set<string>();
-    for (let i = 0; i < discRows.length; i++) {
-      const d = discRows[i];
-      const dedicatedUrl = discAssets[i % discAssets.length]?.url;
-      if (dedicatedUrl && (!d.image_url || usedDiscUrls.has(d.image_url) || !discAssets.some((a) => a.url === d.image_url))) {
-        await this.pool.query('UPDATE community_hub_discussions SET image_url = $2 WHERE id = $1', [d.id, dedicatedUrl]);
-        usedDiscUrls.add(dedicatedUrl);
-      } else if (d.image_url) {
-        usedDiscUrls.add(d.image_url);
-      }
-    }
-
-    // Also deduplicate content_artifacts (role='content') per source_id so Review Queue & Distribution never show duplicate or mismatched images
+    // Compute unique topic-matched image URLs for content artifacts & discussions (zero overlap across articles or discussions).
     const topicAssets = getTopicImageAssets(workspaceId);
+    const extendedTopicAssets = getExtendedTopicImageAssets(workspaceId);
+    const usedUrls = new Set<string>();
     const artRows = (
       await this.pool.query<{
         id: string;
@@ -2279,19 +2536,44 @@ export class CommunityHubService {
       )
     ).rows;
 
-    const usedSourceUrls = new Set<string>();
     const canonicalAssetBySource = new Map<string, PlaybookAsset>();
+    const canonicalAssetByTitle = new Map<string, PlaybookAsset>();
     for (const art of artRows) {
       const groupKey = art.source_id || art.id;
+      const currentUrl = (art.payload?.result?.image_assets?.[0]?.url as string | undefined)?.trim();
       let matched = canonicalAssetBySource.get(groupKey);
       if (!matched) {
-        const hookText = (art.payload?.result?.facebook?.hook || art.payload?.result?.caption || art.title || '') as string;
-        matched = matchAssetForTopic(`${art.title} ${hookText}`, topicAssets, usedSourceUrls, art.source_url ?? undefined);
+        if (currentUrl && !currentUrl.includes('images.unsplash.com') && !usedUrls.has(currentUrl)) {
+          matched = {
+            asset_id: String(art.payload?.result?.image_assets?.[0]?.asset_id || art.id),
+            workspace_id: workspaceId,
+            url: currentUrl,
+            status: 'approved',
+            license: String(art.payload?.result?.image_assets?.[0]?.license || 'merchant-owned'),
+            attribution: String(art.payload?.result?.image_assets?.[0]?.attribution || art.title || 'Merchant asset'),
+            version: 1,
+            synthetic: false,
+            content_hash: createHash('sha256').update(`${art.id}:${currentUrl}`).digest('hex'),
+            topic_tags: [],
+          };
+        } else {
+          const hookText = (art.payload?.result?.facebook?.hook || art.payload?.result?.caption || art.title || '') as string;
+          matched = matchAssetForTopic(
+            `${art.title} ${hookText}`,
+            topicAssets,
+            usedUrls,
+            art.source_url ?? undefined,
+            extendedTopicAssets,
+          );
+        }
         canonicalAssetBySource.set(groupKey, matched);
-        usedSourceUrls.add(matched.url);
+        usedUrls.add(matched.url);
+      }
+      const normArtTitle = (art.title || '').trim().toLowerCase();
+      if (normArtTitle && !canonicalAssetByTitle.has(normArtTitle)) {
+        canonicalAssetByTitle.set(normArtTitle, matched);
       }
 
-      const currentUrl = art.payload?.result?.image_assets?.[0]?.url as string | undefined;
       if (currentUrl !== matched.url) {
         const { topic_tags, match_slug, ...cleanAsset } = matched;
         const nextResult = {
@@ -2317,7 +2599,55 @@ export class CommunityHubService {
             WHERE workspace_id = $1 AND target_type = 'artifact' AND target_id = $3`,
           [workspaceId, nextHash, art.id],
         );
+        await this.pool
+          .query(
+            `UPDATE publishing_jobs
+                SET media_url = $3
+              WHERE workspace_id = $1 AND artifact_id = $2 AND status IN ('scheduled', 'failed')`,
+            [workspaceId, art.id, matched.url],
+          )
+          .catch(() => {});
+        await this.pool
+          .query(
+            `UPDATE tiktok_videos
+                SET media_url = $3
+              WHERE workspace_id = $1 AND artifact_id = $2 AND status IN ('ready', 'scheduled', 'failed')`,
+            [workspaceId, art.id, matched.url],
+          )
+          .catch(() => {});
       }
+    }
+
+    const discAssets = getAllDistinctDiscussionAssets(workspaceId);
+    const discRows = (
+      await this.pool.query<{ id: string; category?: string | null; title?: string | null; image_url: string | null }>(
+        'SELECT id, category, title, image_url FROM community_hub_discussions WHERE workspace_id = $1 ORDER BY created_at ASC',
+        [workspaceId],
+      )
+    ).rows;
+
+    for (let i = 0; i < discRows.length; i++) {
+      const d = discRows[i];
+      const current = d.image_url?.trim() || '';
+      const isUniqueCurrent =
+        Boolean(current) &&
+        !usedUrls.has(current) &&
+        (discAssets.some((a) => a.url === current) || !current.includes('images.unsplash.com'));
+      if (isUniqueCurrent) {
+        usedUrls.add(current);
+        continue;
+      }
+      const nextAsset = matchAssetForTopic(
+        d.title || `discussion-${i}`,
+        getDiscussionImageAssets(workspaceId),
+        usedUrls,
+        undefined,
+        getExtendedDiscussionImageAssets(workspaceId),
+      );
+      if (nextAsset && nextAsset.url !== current) {
+        await this.pool.query('UPDATE community_hub_discussions SET image_url = $2 WHERE id = $1', [d.id, nextAsset.url]);
+      }
+      if (nextAsset?.url) usedUrls.add(nextAsset.url);
     }
   }
 
@@ -3205,11 +3535,12 @@ Quy tắc:
     replies_sent: number;
     page_replies: number;
     group_replies: number;
+    tiktok_replies: number;
     failed_count: number;
     details: Array<{
       id: string;
       platform: string;
-      comment_source: 'page' | 'group';
+      comment_source: 'page' | 'group' | 'tiktok';
       author_name: string;
       comment_text: string;
       reply_text: string;
@@ -3239,7 +3570,7 @@ Quy tắc:
            LEFT JOIN workflow_tasks t ON t.id = m.task_id
            LEFT JOIN content_artifacts a ON a.id = t.result_ref
           WHERE m.workspace_id = $1
-            AND m.platform = 'facebook_comment'
+            AND m.platform IN ('facebook_comment', 'tiktok_comment')
             -- 'queued' messages belong to the grounded RAG path, which replies through the
             -- community.reply outbox; answering them here too is how one comment got several replies.
             AND m.status = 'received'
@@ -3260,11 +3591,12 @@ Quy tắc:
     let repliesSent = 0;
     let pageReplies = 0;
     let groupReplies = 0;
+    let tiktokReplies = 0;
     let failedCount = 0;
     const details: Array<{
       id: string;
       platform: string;
-      comment_source: 'page' | 'group';
+      comment_source: 'page' | 'group' | 'tiktok';
       author_name: string;
       comment_text: string;
       reply_text: string;
@@ -3287,13 +3619,21 @@ Quy tắc:
       );
       if (claimed.rowCount !== 1) continue;
       const meta = msg.metadata || {};
-      const commentSource: 'page' | 'group' = (meta.comment_source === 'group' || (msg.post_url && msg.post_url.includes('/groups/')))
-        ? 'group'
-        : 'page';
+      const commentSource: 'page' | 'group' | 'tiktok' =
+        msg.platform === 'tiktok_comment' || meta.comment_source === 'tiktok'
+          ? 'tiktok'
+          : (meta.comment_source === 'group' || (msg.post_url && msg.post_url.includes('/groups/')))
+            ? 'group'
+            : 'page';
 
       let replyText = (msg.rag_reply_text || meta.reply_text || '').trim();
       if (!replyText) {
         replyText = await this.generateSocialCommentReply(msg.content, msg.author_name, settings);
+      }
+      if (commentSource === 'tiktok' && replyText.length > 145) {
+        const sliced = replyText.slice(0, 142);
+        const spaceIdx = sliced.lastIndexOf(' ');
+        replyText = `${(spaceIdx > 90 ? sliced.slice(0, spaceIdx) : sliced).trim()}…`;
       }
 
       if (!replyText) {
@@ -3353,6 +3693,52 @@ Quy tắc:
             error: pageRes.error || 'Gửi comment Page thất bại',
           });
         }
+      } else if (commentSource === 'tiktok') {
+        const ttRes = await this.replyToTikTokCommentViaBot(workspaceId, {
+          commentKey: msg.external_id,
+          videoUrl: (typeof meta.video_url === 'string' && meta.video_url) || msg.post_url || undefined,
+          authorName: msg.author_name,
+          authorHandle: typeof meta.author_handle === 'string' ? meta.author_handle : undefined,
+          commentSnippet: (typeof meta.original_message_text === 'string' && meta.original_message_text) || msg.content,
+          replyText,
+        });
+        if (ttRes.ok) {
+          repliesSent++;
+          tiktokReplies++;
+          await this.pool.query(
+            `UPDATE community_messages
+                SET status = 'replied',
+                    updated_at = NOW(),
+                    metadata = jsonb_set(
+                      jsonb_set(COALESCE(metadata, '{}'::jsonb), '{reply_text}', to_jsonb($2::text)),
+                      '{replied_at}', to_jsonb(NOW()::text)
+                    )
+              WHERE id = $1 AND workspace_id = $3`,
+            [msg.id, replyText, workspaceId],
+          );
+          details.push({
+            id: msg.id,
+            platform: msg.platform,
+            comment_source: 'tiktok',
+            author_name: msg.author_name,
+            comment_text: msg.content,
+            reply_text: replyText,
+            status: 'replied',
+          });
+        } else {
+          failedCount++;
+          await this.recordCommentReplyError(workspaceId, msg.id, ttRes.message || 'Gửi trả lời TikTok thất bại');
+          details.push({
+            id: msg.id,
+            platform: msg.platform,
+            comment_source: 'tiktok',
+            author_name: msg.author_name,
+            comment_text: msg.content,
+            reply_text: replyText,
+            status: 'failed',
+            error: ttRes.message || 'Gửi trả lời TikTok thất bại',
+          });
+        }
       } else {
         const postUrl = msg.post_url || settings.group_url;
         const groupRes = await this.replyToGroupCommentViaBot(workspaceId, {
@@ -3406,6 +3792,7 @@ Quy tắc:
       replies_sent: repliesSent,
       page_replies: pageReplies,
       group_replies: groupReplies,
+      tiktok_replies: tiktokReplies,
       failed_count: failedCount,
       details,
     };
@@ -4188,21 +4575,308 @@ Quy tắc:
     }
   }
 
+  async replyToTikTokCommentViaBot(
+    workspaceId: string,
+    params: {
+      commentKey?: string;
+      videoUrl?: string;
+      authorName?: string;
+      authorHandle?: string;
+      commentSnippet?: string;
+      replyText: string;
+    },
+  ): Promise<{ ok: boolean; verified?: boolean; alreadyReplied?: boolean; message: string; errorCode?: string }> {
+    const rawReply = (params.replyText || '').replace(/\r\n/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!rawReply) {
+      return { ok: false, errorCode: 'EMPTY_REPLY', message: 'Nội dung trả lời không được để trống.' };
+    }
+    const cleanReply =
+      rawReply.length <= 150
+        ? rawReply
+        : `${rawReply.slice(0, 146).trim()}…`;
+
+    const businessToken = process.env.TIKTOK_BUSINESS_ACCESS_TOKEN?.trim();
+    const businessId = process.env.TIKTOK_BUSINESS_ID?.trim();
+    const videoIdMatch = params.videoUrl?.match(/\/video\/(\d+)/);
+    if (
+      businessToken &&
+      businessId &&
+      params.commentKey &&
+      !params.commentKey.startsWith('tt_cmt_') &&
+      videoIdMatch?.[1]
+    ) {
+      try {
+        const resp = await fetch('https://business-api.tiktok.com/open_api/v1.3/business/comment/reply/create/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Access-Token': businessToken,
+          },
+          body: JSON.stringify({
+            business_id: businessId,
+            video_id: videoIdMatch[1],
+            comment_id: params.commentKey,
+            text: cleanReply,
+          }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const body = (await resp.json().catch(() => ({}))) as { code?: number; message?: string };
+        if (resp.ok && (body.code === undefined || body.code === 0)) {
+          return { ok: true, verified: true, message: 'Đã trả lời bình luận TikTok qua Business API.' };
+        }
+        return {
+          ok: false,
+          errorCode: 'TIKTOK_BUSINESS_REPLY_FAILED',
+          message: body.message || `TikTok Business API HTTP ${resp.status}`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          errorCode: 'TIKTOK_BUSINESS_REPLY_FAILED',
+          message: err instanceof Error ? err.message : 'Lỗi kết nối TikTok Business API',
+        };
+      }
+    }
+
+    if (!hasTikTokBotSessionSync()) {
+      return {
+        ok: false,
+        errorCode: 'TIKTOK_ACCOUNT_NOT_CONNECTED',
+        message: 'Chưa có phiên đăng nhập TikTok Studio (.tiktok-session.json).',
+      };
+    }
+
+    const res = await runTikTokBotCommand<{
+      success?: boolean;
+      verified?: boolean;
+      alreadyReplied?: boolean;
+      message?: string;
+      errorCode?: string;
+    }>(['reply-comment'], {
+      payload: {
+        commentKey: params.commentKey,
+        videoUrl: params.videoUrl,
+        authorName: params.authorName,
+        authorHandle: params.authorHandle,
+        commentSnippet: params.commentSnippet,
+        replyText: cleanReply,
+        headless: true,
+      },
+      timeoutMs: 90_000,
+    });
+    const parsed = res.parsed;
+    return {
+      ok: Boolean(parsed?.success ?? (res.code === 0)),
+      verified: parsed?.verified,
+      alreadyReplied: parsed?.alreadyReplied,
+      message:
+        parsed?.message ||
+        res.stderr.trim() ||
+        `Hoàn tất phản hồi TikTok cho workspace ${workspaceId.slice(0, 8)}.`,
+      errorCode: parsed?.errorCode,
+    };
+  }
+
+  async syncTikTokComments(
+    workspaceId: string,
+    options: {
+      maxComments?: number;
+      preScannedComments?: Array<{
+        commentKey: string;
+        videoUrl: string;
+        videoTitle?: string;
+        authorName: string;
+        authorHandle?: string;
+        text: string;
+        alreadyReplied?: boolean;
+      }>;
+    } = {},
+  ): Promise<{
+    ok: boolean;
+    ingested: number;
+    scanned_comments: number;
+    comments: Array<{
+      commentKey: string;
+      videoUrl: string;
+      videoTitle?: string;
+      authorName: string;
+      authorHandle?: string;
+      text: string;
+      alreadyReplied?: boolean;
+    }>;
+    skipped?: string;
+    error?: string;
+    errorCode?: string;
+    message?: string;
+  }> {
+    type ScannedItem = NonNullable<typeof options.preScannedComments>[number];
+    let comments: ScannedItem[] = [];
+
+    if (Array.isArray(options.preScannedComments) && options.preScannedComments.length > 0) {
+      comments = options.preScannedComments;
+    } else {
+      const maxComments = Math.max(1, Math.min(options.maxComments ?? 30, 100));
+      const businessToken = process.env.TIKTOK_BUSINESS_ACCESS_TOKEN?.trim();
+      const businessId = process.env.TIKTOK_BUSINESS_ID?.trim();
+      if (businessToken && businessId) {
+        try {
+          const vidResp = await fetch(
+            `https://business-api.tiktok.com/open_api/v1.3/business/video/list/?business_id=${encodeURIComponent(businessId)}&fields=["item_id","share_url","caption"]&max_count=5`,
+            { headers: { 'Access-Token': businessToken }, signal: AbortSignal.timeout(15_000) },
+          );
+          const vidJson = (await vidResp.json().catch(() => ({}))) as {
+            data?: { videos?: Array<{ item_id?: string; share_url?: string; caption?: string }> };
+          };
+          for (const v of vidJson.data?.videos ?? []) {
+            if (!v.item_id || comments.length >= maxComments) continue;
+            const cResp = await fetch(
+              `https://business-api.tiktok.com/open_api/v1.3/business/comment/list/?business_id=${encodeURIComponent(businessId)}&video_id=${encodeURIComponent(v.item_id)}&max_count=20`,
+              { headers: { 'Access-Token': businessToken }, signal: AbortSignal.timeout(15_000) },
+            );
+            const cJson = (await cResp.json().catch(() => ({}))) as {
+              data?: {
+                comments?: Array<{
+                  comment_id?: string;
+                  text?: string;
+                  username?: string;
+                  display_name?: string;
+                  replies?: unknown[];
+                }>;
+              };
+            };
+            for (const c of cJson.data?.comments ?? []) {
+              if (!c.comment_id || !c.text?.trim()) continue;
+              comments.push({
+                commentKey: c.comment_id,
+                videoUrl: v.share_url || `https://www.tiktok.com/video/${v.item_id}`,
+                videoTitle: v.caption?.slice(0, 120),
+                authorName: c.display_name || c.username || 'Người dùng TikTok',
+                authorHandle: c.username ? `@${c.username.replace(/^@/, '')}` : undefined,
+                text: c.text.trim(),
+                alreadyReplied: Array.isArray(c.replies) && c.replies.length > 0,
+              });
+            }
+          }
+        } catch (err) {
+          return {
+            ok: false,
+            ingested: 0,
+            scanned_comments: 0,
+            comments: [],
+            errorCode: 'TIKTOK_SCAN_COMMENTS_FAILED',
+            error: err instanceof Error ? err.message : 'Lỗi quét TikTok Business API',
+            message: err instanceof Error ? err.message : 'Lỗi quét TikTok Business API',
+          };
+        }
+      } else {
+        if (!hasTikTokBotSessionSync()) {
+          return {
+            ok: false,
+            ingested: 0,
+            scanned_comments: 0,
+            comments: [],
+            skipped: 'TIKTOK_SESSION_MISSING',
+            message: 'Chưa có phiên TikTok Studio (.tiktok-session.json).',
+          };
+        }
+
+        const botRes = await runTikTokBotCommand<{
+          success?: boolean;
+          comments?: ScannedItem[];
+          errorCode?: string;
+          message?: string;
+        }>(['scan-comments'], {
+          payload: { maxComments, headless: true },
+          timeoutMs: 90_000,
+        });
+        const parsed = botRes.parsed;
+        if (!parsed?.success) {
+          const errMsg = parsed?.message || botRes.stderr.trim() || 'Quét bình luận TikTok thất bại';
+          return {
+            ok: false,
+            ingested: 0,
+            scanned_comments: 0,
+            comments: [],
+            errorCode: parsed?.errorCode || 'TIKTOK_SCAN_COMMENTS_FAILED',
+            error: errMsg,
+            message: errMsg,
+          };
+        }
+        comments = Array.isArray(parsed.comments) ? parsed.comments : [];
+      }
+    }
+
+    let ingested = 0;
+    const releaseIngest = await acquireGroupIngestLock();
+    try {
+      for (const c of comments) {
+        if (c.alreadyReplied) continue;
+        const key = c.commentKey?.trim();
+        const text = c.text?.trim();
+        const author = c.authorName?.trim() || 'Người dùng TikTok';
+        if (!key || !text) continue;
+
+        const res = await this.pool.query(
+          `INSERT INTO community_messages (workspace_id, platform, external_id, author_name, author_contact, content, post_url, metadata)
+           SELECT $1::uuid, 'tiktok_comment', $2::varchar, $3::varchar, $4::varchar, $5::text, $6::text, $7::jsonb
+            WHERE NOT EXISTS (
+              SELECT 1 FROM community_messages WHERE workspace_id = $1::uuid AND platform = 'tiktok_comment' AND external_id = $2::varchar
+            )
+           RETURNING id`,
+          [
+            workspaceId,
+            key.slice(0, 255),
+            author.slice(0, 255),
+            (c.authorHandle || key).slice(0, 255),
+            text.slice(0, 4000),
+            c.videoUrl || 'https://www.tiktok.com/tiktokstudio/comment',
+            JSON.stringify({
+              comment_id: key,
+              comment_source: 'tiktok',
+              video_url: c.videoUrl || null,
+              video_title: c.videoTitle || null,
+              author_handle: c.authorHandle || null,
+              from_name: author,
+              original_message_text: text,
+            }),
+          ],
+        );
+        if ((res.rowCount ?? res.rows.length) > 0) ingested++;
+      }
+    } finally {
+      releaseIngest();
+    }
+
+    await this.pool
+      .query('UPDATE community_hub_settings SET last_tiktok_comment_sync_at = NOW() WHERE workspace_id = $1', [workspaceId])
+      .catch(() => {});
+
+    return {
+      ok: true,
+      ingested,
+      scanned_comments: comments.length,
+      comments,
+      message: `Đã quét ${comments.length} bình luận TikTok (mới: ${ingested}).`,
+    };
+  }
+
   /**
-   * Scans Fanpage & Group comments, then queues grounded RAG responses respecting `auto_reply_comments`.
+   * Scans Fanpage, Group & TikTok comments, then queues grounded RAG responses respecting `auto_reply_comments`.
    */
   async scanAndProcessComments(
     workspaceId: string,
     actorId: string,
-    options: { includeGroupBot?: boolean } = {},
+    options: { includeGroupBot?: boolean; includeTikTok?: boolean } = {},
   ): Promise<{
     page_ingested: number;
     group_ingested: number;
+    tiktok_ingested: number;
     queued_for_rag: number;
     auto_reply_comments: boolean;
     auto_replies_sent?: number;
     page_replies_sent?: number;
     group_replies_sent?: number;
+    tiktok_replies_sent?: number;
     warnings: string[];
   }> {
     const settings = await this.getCommunitySettings(workspaceId);
@@ -4217,13 +4891,25 @@ Quy tắc:
       if (groupRes.error) warnings.push(`Group scan: ${groupRes.error}`);
     }
 
+    let tiktokIngested = 0;
+    if (options.includeTikTok !== false) {
+      const ttRes = await this.syncTikTokComments(workspaceId, { maxComments: 25 });
+      tiktokIngested = ttRes.ingested;
+      if (ttRes.error) warnings.push(`TikTok scan: ${ttRes.error}`);
+    }
+
     await this.syncMembersFromInteractions(workspaceId, settings);
 
     // Refresh Fanpage stats & capture post engagement snapshot after scanning comments
     await this.syncPostEngagementStats(workspaceId, { includeGroupBot: false }).catch(() => {});
 
     let queuedForRag = 0;
-    let autoRepliesResult: { replies_sent: number; page_replies: number; group_replies: number } | null = null;
+    let autoRepliesResult: {
+      replies_sent: number;
+      page_replies: number;
+      group_replies: number;
+      tiktok_replies?: number;
+    } | null = null;
     if (settings.auto_reply_comments) {
       const ctxRow = (
         await this.pool.query<{ snapshot_id: string }>(
@@ -4244,11 +4930,13 @@ Quy tắc:
     return {
       page_ingested: pageRes.ingested,
       group_ingested: groupIngested,
+      tiktok_ingested: tiktokIngested,
       queued_for_rag: queuedForRag,
       auto_reply_comments: settings.auto_reply_comments,
       auto_replies_sent: autoRepliesResult?.replies_sent ?? 0,
       page_replies_sent: autoRepliesResult?.page_replies ?? 0,
       group_replies_sent: autoRepliesResult?.group_replies ?? 0,
+      tiktok_replies_sent: autoRepliesResult?.tiktok_replies ?? 0,
       warnings,
     };
   }
@@ -4853,6 +5541,7 @@ Quy tắc:
                 source_url, image_url, replies, participants_count, facebook_post_id, created_at
            FROM community_hub_discussions
           WHERE workspace_id = $1
+            AND COALESCE(category, '') <> 'Thảo luận Bài mới Hàng ngày'
           ORDER BY created_at DESC`,
         [workspaceId],
       )
@@ -5018,8 +5707,8 @@ Quy tắc:
       }
     }
 
-    const normalizeGroupPostKey = (title: string): string =>
-      title
+    const normalizeGroupPostKey = (title?: string | null): string =>
+      (title || '')
         .replace(/^[\p{Emoji}\s]*\[(CẨM NANG CỘNG ĐỒNG|VIETNAM PLAYBOOK)\]\s*/iu, '')
         .trim()
         .toLowerCase();
@@ -5123,6 +5812,7 @@ Quy tắc:
     for (const job of activeChannelJobs) {
       if (!job.source_id) continue;
       if (job.platform_name === 'facebook_group') {
+        if (job.utm_url && !isGroupUrlMatch(job.utm_url, settings.group_url)) continue;
         if (job.status === 'failed') {
           if (!groupPublishedBySource.has(job.source_id) && !groupFailedBySource.has(job.source_id)) {
             groupFailedBySource.set(job.source_id, {
@@ -5325,6 +6015,7 @@ Quy tắc:
       if (reelBySource.get(r.source_id)?.status !== 'published') reelBySource.set(r.source_id, { status: 'queued', post_url: null, error: null });
     }
 
+    const extendedTopicAssets = getExtendedTopicImageAssets(workspaceId);
     const dailyCalendar = orderedSources.map((source, index) => {
       const groupPub = getGroupPub(source);
       const groupSched = groupScheduledBySource.get(source.id);
@@ -5334,11 +6025,20 @@ Quy tắc:
       const webPub = webPublishedBySource.get(source.id);
       const contentPack = contentPackBySource.get(source.id);
 
-      const matchedAsset = matchAssetForTopic(source.title, topicAssets, calendarUsedImages, source.source_url);
+      const matchedAsset = matchAssetForTopic(
+        source.title,
+        topicAssets,
+        calendarUsedImages,
+        source.source_url,
+        extendedTopicAssets,
+      );
       const storedImageUrl = groupPub?.img_url || groupSched?.img_url || fanpagePub?.img_url || contentPack?.img_url || null;
       const resolvedImageUrl =
         storedImageUrl && !calendarUsedImages.has(storedImageUrl) ? storedImageUrl : matchedAsset.url;
-      const resolvedImageAsset = topicAssets.find((a) => a.url === resolvedImageUrl) ?? matchedAsset;
+      const resolvedImageAsset =
+        topicAssets.find((a) => a.url === resolvedImageUrl) ??
+        extendedTopicAssets.find((a) => a.url === resolvedImageUrl) ??
+        matchedAsset;
       const isUniqueImage = !calendarUsedImages.has(resolvedImageUrl);
       calendarUsedImages.add(resolvedImageUrl);
 
@@ -5655,13 +6355,17 @@ Quy tắc:
           .query<{
             comments_received_count: number;
             comments_replied_count: number;
+            tiktok_comments_count: number;
+            tiktok_comments_replied_count: number;
             messages_received_count: number;
             messages_replied_count: number;
             pending_questions_count: number;
           }>(
             `SELECT
-               count(*) FILTER (WHERE platform = 'facebook_comment')::int AS comments_received_count,
-               count(*) FILTER (WHERE platform = 'facebook_comment' AND status = 'replied')::int AS comments_replied_count,
+               count(*) FILTER (WHERE platform IN ('facebook_comment', 'tiktok_comment'))::int AS comments_received_count,
+               count(*) FILTER (WHERE platform IN ('facebook_comment', 'tiktok_comment') AND status = 'replied')::int AS comments_replied_count,
+               count(*) FILTER (WHERE platform = 'tiktok_comment')::int AS tiktok_comments_count,
+               count(*) FILTER (WHERE platform = 'tiktok_comment' AND status = 'replied')::int AS tiktok_comments_replied_count,
                count(*) FILTER (WHERE platform IN ('facebook_message', 'telegram_message'))::int AS messages_received_count,
                count(*) FILTER (WHERE platform IN ('facebook_message', 'telegram_message') AND status = 'replied')::int AS messages_replied_count,
                count(*) FILTER (WHERE status IN ('received', 'queued'))::int AS pending_questions_count
@@ -5774,6 +6478,8 @@ Quy tắc:
     const msgSummaryRow = messageSummaryRes.rows[0] ?? {
       comments_received_count: 0,
       comments_replied_count: 0,
+      tiktok_comments_count: 0,
+      tiktok_comments_replied_count: 0,
       messages_received_count: 0,
       messages_replied_count: 0,
       pending_questions_count: 0,
@@ -5782,13 +6488,15 @@ Quy tắc:
     const recentComments = recentCommentsRes.rows.map((row) => {
       const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, unknown>;
       const commentSource =
-        row.platform === 'facebook_comment'
-          ? meta.comment_source === 'group'
-            ? 'group_comment'
-            : 'page_comment'
-          : row.platform === 'telegram_message'
-            ? 'telegram'
-            : 'messenger';
+        row.platform === 'tiktok_comment'
+          ? 'tiktok_comment'
+          : row.platform === 'facebook_comment'
+            ? meta.comment_source === 'group'
+              ? 'group_comment'
+              : 'page_comment'
+            : row.platform === 'telegram_message'
+              ? 'telegram'
+              : 'messenger';
       return {
         id: row.id,
         platform: row.platform,
@@ -5796,7 +6504,13 @@ Quy tắc:
         external_id: row.external_id,
         author_name: row.author_name,
         content: row.content,
-        post_url: row.post_url || (typeof meta.permalink_url === 'string' ? meta.permalink_url : null),
+        post_url:
+          row.post_url ||
+          (typeof meta.permalink_url === 'string'
+            ? meta.permalink_url
+            : typeof meta.video_url === 'string'
+              ? meta.video_url
+              : null),
         status: row.status,
         rag_reply_text: row.rag_reply_text,
         reply_artifact_id: row.reply_artifact_id,
@@ -6153,6 +6867,8 @@ Quy tắc:
         invites_sent_total: invitesSentTotal,
         comments_received_count: msgSummaryRow.comments_received_count,
         comments_replied_count: msgSummaryRow.comments_replied_count,
+        tiktok_comments_count: msgSummaryRow.tiktok_comments_count,
+        tiktok_comments_replied_count: msgSummaryRow.tiktok_comments_replied_count,
         messages_received_count: msgSummaryRow.messages_received_count,
         messages_replied_count: msgSummaryRow.messages_replied_count,
         pending_questions_count: msgSummaryRow.pending_questions_count,
@@ -6232,7 +6948,23 @@ Quy tắc:
       knowledge_gaps: await this.knowledgeGaps(workspaceId),
       weekly_campaigns: weeklyCampaigns,
       matched_members: members,
-      discussions,
+      discussions: discussions.map((d) => {
+        const normTitle = normalizeGroupPostKey(d.title);
+        const matchedPub = normTitle ? groupPublishedByTitle.get(normTitle) : undefined;
+        const matchedCal = normTitle
+          ? dailyCalendar.find(
+              (item) =>
+                item.is_published_group &&
+                (normalizeGroupPostKey(item.topic_title) === normTitle ||
+                  normalizeGroupPostKey(item.published_post_title) === normTitle),
+            )
+          : undefined;
+        return {
+          ...d,
+          already_published_in_active_group: Boolean(matchedPub || matchedCal),
+          published_group_post_url: matchedPub?.post_url ?? matchedCal?.group_post_url ?? null,
+        };
+      }),
       recent_comments: recentComments,
       recent_invite_logs: filteredInviteLogs,
       snapshots: snapshotRows,
@@ -6324,17 +7056,14 @@ Quy tắc:
   ) {
     const settings = await this.ensureSchemaAndContext(workspaceId);
     const discAssets = getDiscussionImageAssets(workspaceId);
-    const existingDiscUrls = new Set(
-      (
-        await this.pool.query<{ image_url: string | null }>(
-          'SELECT image_url FROM community_hub_discussions WHERE workspace_id = $1 AND image_url IS NOT NULL',
-          [workspaceId],
-        )
-      ).rows
-        .map((r) => r.image_url)
-        .filter(Boolean) as string[],
+    const existingDiscUrls = await this.collectUsedWorkspaceImageUrls(workspaceId);
+    const matchedAsset = matchAssetForTopic(
+      `${input.title} ${input.body}`,
+      discAssets,
+      existingDiscUrls,
+      undefined,
+      getExtendedDiscussionImageAssets(workspaceId),
     );
-    const matchedAsset = matchAssetForTopic(`${input.title} ${input.body}`, discAssets, existingDiscUrls);
     const initialReply = {
       author: `Ban Quản Trị (${settings.page_name})`,
       role: 'Quản trị viên Cộng đồng',
@@ -6403,11 +7132,10 @@ Quy tắc:
         [workspaceId],
       )
     ).rows.filter((r) => {
-      if (r.status === 'published') {
-        if (r.platform_name === 'facebook_group') return isGroupUrlMatch(r.utm_url, settings.group_url);
-        if (r.platform_name === 'facebook' && targetMode !== 'fanpage') {
-          return isGroupUrlMatch(settings.group_url, PRIMARY_LEGACY_GROUP_URL);
-        }
+      if (r.platform_name === 'facebook_group') {
+        if (r.utm_url && !isGroupUrlMatch(r.utm_url, settings.group_url)) return false;
+      } else if (r.status === 'published' && r.platform_name === 'facebook' && targetMode !== 'fanpage') {
+        return isGroupUrlMatch(settings.group_url, PRIMARY_LEGACY_GROUP_URL);
       }
       return true;
     });
@@ -6520,7 +7248,7 @@ Quy tắc:
     // Check if there is already a published post for today on the target channel (in VN date)
     const todayStartUtc = new Date(Date.UTC(vnYear, vnMonth, vnDay, 0, 0, 0) - 7 * 3600_000);
     const todayEndUtc = new Date(todayStartUtc.getTime() + 24 * 3600_000);
-    const todayPublishedCount = (
+    const todayJobCount = (
       await this.pool.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
            FROM publishing_jobs j
@@ -6533,6 +7261,22 @@ Quy tắc:
         [workspaceId, todayStartUtc.toISOString(), todayEndUtc.toISOString()],
       )
     ).rows[0]?.cnt ?? 0;
+    const todayGroupPublishedCount =
+      targetMode === 'fanpage'
+        ? 0
+        : (
+            await this.pool
+              .query<{ group_url: string }>(
+                `SELECT group_url
+                   FROM community_group_posts
+                  WHERE workspace_id = $1
+                    AND status = 'published'
+                    AND published_at >= $2 AND published_at < $3`,
+                [workspaceId, todayStartUtc.toISOString(), todayEndUtc.toISOString()],
+              )
+              .catch(() => ({ rows: [] as { group_url: string }[] }))
+          ).rows.filter((r) => isGroupUrlMatch(r.group_url, settings.group_url)).length;
+    const todayPublishedCount = targetMode === 'fanpage' ? todayJobCount : todayGroupPublishedCount || todayJobCount;
 
     let startUtc: Date;
     let snapFutureSlotsToNineAmVn = false;
@@ -6554,17 +7298,21 @@ Quy tắc:
       }
     }
 
-    const scheduledRows = (
+    const rawScheduledRows = (
       await this.pool.query<{
         id: string;
         title: string;
         platform_name: string;
         source_id: string | null;
         content_id: string | null;
+        utm_url?: string | null;
+        channel_identifier?: string | null;
       }>(
         `SELECT j.id, c.title, ch.platform_name,
                 a.evidence->0->>'source_id' AS source_id,
-                j.content_id
+                j.content_id,
+                j.utm_url,
+                ch.channel_identifier
            FROM publishing_jobs j
            JOIN channels ch ON ch.id = j.channel_id
            JOIN contents c ON c.id = j.content_id
@@ -6576,6 +7324,12 @@ Quy tắc:
         [workspaceId],
       )
     ).rows;
+
+    const scheduledRows = rawScheduledRows.filter((row) => {
+      if (row.platform_name !== 'facebook_group') return true;
+      const rowGroupUrl = row.utm_url || row.channel_identifier;
+      return !rowGroupUrl || isGroupUrlMatch(rowGroupUrl, settings.group_url);
+    });
 
     const slotIndexByTopicKey = new Map<string, number>();
     let nextSlotIndex = 0;
@@ -6756,18 +7510,6 @@ Quy tắc:
       }
     }
 
-    const usedImageRows = (
-      await this.pool.query<{ url: string | null }>(
-        `SELECT a.payload->'result'->'image_assets'->0->>'url' AS url
-           FROM publishing_jobs j
-           JOIN content_artifacts a ON a.id = j.artifact_id
-          WHERE j.workspace_id = $1 AND j.status IN ('published', 'scheduled')
-            AND a.payload->'result'->'image_assets'->0->>'url' IS NOT NULL`,
-        [workspaceId],
-      )
-    ).rows;
-    const usedImageUrls = new Set(usedImageRows.map((r) => r.url).filter(Boolean) as string[]);
-
     const allSources = (
       await this.pool.query<{
         id: string;
@@ -6795,10 +7537,12 @@ Quy tắc:
 
     if (!targetSource) throw new Error('No approved source found');
 
+    const usedImageUrls = await this.collectUsedWorkspaceImageUrls(workspaceId, targetSource.id);
+
     const cleanTitle = targetSource.title.replace(/\s*\(tripc\.ai\)\s*$/i, '').trim();
 
-    const findExistingJob = async (platformName: 'facebook_group' | 'facebook' | 'tiktok') =>
-      (
+    const findExistingJob = async (platformName: 'facebook_group' | 'facebook' | 'tiktok') => {
+      const rows = (
         await this.pool.query<{
           job_id: string;
           artifact_id: string;
@@ -6808,10 +7552,14 @@ Quy tắc:
           mode: string;
           status: string;
           img_url: string | null;
+          utm_url?: string | null;
+          channel_identifier?: string | null;
         }>(
           `SELECT j.id AS job_id, j.artifact_id, j.approval_id, j.channel_id, j.content_id,
                   j.mode, j.status,
-                  a.payload->'result'->'image_assets'->0->>'url' AS img_url
+                  a.payload->'result'->'image_assets'->0->>'url' AS img_url,
+                  j.utm_url,
+                  ch.channel_identifier
              FROM publishing_jobs j
              JOIN channels ch ON ch.id = j.channel_id
              JOIN content_artifacts a ON a.id = j.artifact_id
@@ -6819,10 +7567,16 @@ Quy tắc:
               AND ch.platform_name = $2
               AND j.status IN ('scheduled', 'failed', 'publishing')
               AND a.evidence->0->>'source_id' = $3
-            ORDER BY j.created_at DESC LIMIT 1`,
+            ORDER BY j.created_at DESC LIMIT 10`,
           [workspaceId, platformName, targetSource.id],
         )
-      ).rows[0];
+      ).rows;
+      if (platformName !== 'facebook_group') return rows[0];
+      return rows.find((r) => {
+        const rowGroup = r.utm_url || r.channel_identifier;
+        return !rowGroup || isGroupUrlMatch(rowGroup, settings.group_url);
+      });
+    };
 
     let wantTikTok = false;
     try {
@@ -6998,7 +7752,13 @@ Quy tắc:
     ).rows[0];
 
     const topicAssets = getTopicImageAssets(workspaceId);
-    const chosenAsset = matchAssetForTopic(cleanTitle, topicAssets, usedImageUrls, targetSource.source_url);
+    const chosenAsset = matchAssetForTopic(
+      cleanTitle,
+      topicAssets,
+      usedImageUrls,
+      targetSource.source_url,
+      getExtendedTopicImageAssets(workspaceId),
+    );
     const { topic_tags: _tags, match_slug: _mslug, ...assetPayload } = chosenAsset;
 
     const evidence = chunks.slice(0, 4).map((c) => ({
@@ -7070,10 +7830,11 @@ Quy tắc:
     let contentHash = existingApprovedContent?.content_hash ?? '';
     let contentApprovalId = existingApprovedContent?.approval_id ?? '';
     let resolvedContentPayload: Record<string, any> | undefined = existingApprovedContent?.payload;
-    let resolvedImageUrl =
-      (existingApprovedContent?.payload?.result?.image_assets?.[0]?.url as string | undefined) ?? chosenAsset.url;
+    const existingImgUrl = (existingApprovedContent?.payload?.result?.image_assets?.[0]?.url as string | undefined)?.trim();
+    const existingCollides = Boolean(existingImgUrl && usedImageUrls.has(existingImgUrl));
+    let resolvedImageUrl = (!existingCollides && existingImgUrl) ? existingImgUrl : chosenAsset.url;
     let resolvedAttribution =
-      (existingApprovedContent?.payload?.result?.alt_text as string | undefined) ?? chosenAsset.attribution;
+      (!existingCollides && (existingApprovedContent?.payload?.result?.alt_text as string | undefined)) || chosenAsset.attribution;
     const rawFacebookText =
       (existingApprovedContent?.payload?.result?.facebook?.text as string | undefined) ||
       (existingApprovedContent?.payload?.result?.caption as string | undefined) ||
@@ -7119,6 +7880,28 @@ Quy tắc:
         );
 
         publishedSite = await publishSeoArtifact(db, workspaceId, seoArtifactId, actorId);
+      }
+
+      if (existingApprovedContent && existingCollides) {
+        const nextResult = {
+          ...(existingApprovedContent.payload?.result ?? {}),
+          image_assets: [assetPayload],
+          alt_text: chosenAsset.attribution,
+        };
+        contentHash = sha256Hex(canonicalJson({ result: nextResult, evidence }));
+        const nextArtifactRef = {
+          ...(existingApprovedContent.payload?.artifact ?? {}),
+          content_hash: contentHash,
+        };
+        resolvedContentPayload = { artifact: nextArtifactRef, result: nextResult };
+        await db.query(
+          `UPDATE content_artifacts SET payload = $2::jsonb, content_hash = $3 WHERE id = $1`,
+          [contentArtifactId, JSON.stringify(resolvedContentPayload), contentHash],
+        );
+        await db.query(
+          `UPDATE approvals SET target_hash = $2 WHERE id = $1`,
+          [contentApprovalId, contentHash],
+        );
       }
 
       if (!existingApprovedContent) {
@@ -7220,17 +8003,19 @@ Quy tắc:
                       mode = 'live',
                       utm_url = $3,
                       scheduled_for = $4,
+                      media_url = $6,
+                      media_type = 'image',
                       error_message = NULL
                 WHERE id = $1 AND workspace_id = $5`,
-              [existingGroupJob.job_id, nextJobStatus, settings.group_url, scheduledForDate.toISOString(), workspaceId],
+              [existingGroupJob.job_id, nextJobStatus, settings.group_url, scheduledForDate.toISOString(), workspaceId, resolvedImageUrl],
             );
             groupJobId = existingGroupJob.job_id;
           } else {
             const job = (
               await db.query<{ id: string }>(
                 `INSERT INTO publishing_jobs
-                   (content_id, channel_id, scheduled_for, status, workspace_id, artifact_id, approval_id, mode, created_by, utm_url)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'live', $8, $9)
+                   (content_id, channel_id, scheduled_for, status, workspace_id, artifact_id, approval_id, mode, created_by, utm_url, media_url, media_type)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'live', $8, $9, $10, 'image')
                  RETURNING id`,
                 [
                   socialContentId,
@@ -7242,6 +8027,7 @@ Quy tắc:
                   contentApprovalId,
                   actorId,
                   settings.group_url,
+                  resolvedImageUrl,
                 ],
               )
             ).rows[0];
@@ -7283,17 +8069,17 @@ Quy tắc:
           if (existingFanpageJob) {
             await db.query(
               `UPDATE publishing_jobs
-                  SET scheduled_for = $2, status = 'scheduled', mode = $3, error_message = NULL
+                  SET scheduled_for = $2, status = 'scheduled', mode = $3, media_url = $5, media_type = 'image', error_message = NULL
                 WHERE id = $1 AND workspace_id = $4`,
-              [existingFanpageJob.job_id, scheduledForDate.toISOString(), mode, workspaceId],
+              [existingFanpageJob.job_id, scheduledForDate.toISOString(), mode, workspaceId, resolvedImageUrl],
             );
             fanpageJobId = existingFanpageJob.job_id;
           } else {
             const job = (
               await db.query<{ id: string }>(
                 `INSERT INTO publishing_jobs
-                   (content_id, channel_id, scheduled_for, status, workspace_id, artifact_id, approval_id, mode, created_by, utm_url)
-                 VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, $7, $8, $9)
+                   (content_id, channel_id, scheduled_for, status, workspace_id, artifact_id, approval_id, mode, created_by, utm_url, media_url, media_type)
+                 VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, $7, $8, $9, $10, 'image')
                  RETURNING id`,
                 [
                   socialContentId,
@@ -7305,6 +8091,7 @@ Quy tắc:
                   mode,
                   actorId,
                   settings.group_url,
+                  resolvedImageUrl,
                 ],
               )
             ).rows[0];
@@ -7454,40 +8241,8 @@ Quy tắc:
         }
       }
 
-      if (shouldCreateDiscussionNow && !wantGroup) {
-        const discExists = (
-          await db.query('SELECT 1 FROM community_hub_discussions WHERE workspace_id = $1 AND title = $2 LIMIT 1', [
-            workspaceId,
-            cleanTitle,
-          ])
-        ).rows[0];
-        if (!discExists) {
-          const discAssets = getDiscussionImageAssets(workspaceId);
-          const discAsset = matchAssetForTopic(cleanTitle, discAssets);
-          await db.query(
-            `INSERT INTO community_hub_discussions
-               (workspace_id, category, title, author_name, author_role, body, discussion_prompt, source_url, image_url, replies, participants_count)
-             VALUES ($1, 'Thảo luận Bài mới Hàng ngày', $2, $3, 'Quản trị viên Cộng đồng', $4, $5, $6, $7, $8::jsonb, 5)`,
-            [
-              workspaceId,
-              cleanTitle,
-              `Ban Quản Trị (${settings.page_name})`,
-              bulletPoints,
-              discussionQuestion,
-              settings.group_url,
-              discAsset.url,
-              JSON.stringify([
-                {
-                  author: `Ban Quản Trị (${settings.page_name})`,
-                  role: 'Quản trị viên Cộng đồng',
-                  text: `Chủ đề mới trong ngày "${cleanTitle}" đã lên sóng! Mời các thành viên trong ${settings.community_name} cùng bình luận chia sẻ kinh nghiệm thực tế nhé.`,
-                  created_at: new Date().toISOString(),
-                },
-              ]),
-            ],
-          );
-        }
-      }
+      // Không tự động nhân bản bài đăng cẩm nang sang community_hub_discussions để Tab Thảo luận
+      // tách biệt hoàn toàn với Kho bài đăng & tránh đăng trùng bài lên Group.
 
       await db.query('COMMIT');
     } catch (error) {
@@ -7544,41 +8299,7 @@ Quy tắc:
             [socialContentId],
           );
         }
-        if (options.create_discussion !== false) {
-          const discExists = (
-            await this.pool.query('SELECT 1 FROM community_hub_discussions WHERE workspace_id = $1 AND title = $2 LIMIT 1', [
-              workspaceId,
-              cleanTitle,
-            ])
-          ).rows[0];
-          if (!discExists) {
-            const discAssets = getDiscussionImageAssets(workspaceId);
-            const discAsset = matchAssetForTopic(cleanTitle, discAssets);
-            await this.pool.query(
-              `INSERT INTO community_hub_discussions
-                 (workspace_id, category, title, author_name, author_role, body, discussion_prompt, source_url, image_url, replies, participants_count, facebook_post_id)
-               VALUES ($1, 'Thảo luận Bài mới Hàng ngày', $2, $3, 'Quản trị viên Cộng đồng', $4, $5, $6, $7, $8::jsonb, 5, $9)`,
-              [
-                workspaceId,
-                cleanTitle,
-                `Ban Quản Trị (${settings.page_name})`,
-                bulletPoints,
-                discussionQuestion,
-                externalPostUrl,
-                discAsset.url,
-                JSON.stringify([
-                  {
-                    author: `Ban Quản Trị (${settings.page_name})`,
-                    role: 'Quản trị viên Cộng đồng',
-                    text: `Chủ đề mới trong ngày "${cleanTitle}" đã đăng trực tiếp vào Group "${settings.community_name}"! Mời các thành viên cùng bình luận chia sẻ kinh nghiệm thực tế nhé.`,
-                    created_at: new Date().toISOString(),
-                  },
-                ]),
-                externalPostUrl,
-              ],
-            );
-          }
-        }
+        // Không nhân bản bài đăng Group sang community_hub_discussions.
         return {
           status: 'published' as const,
           ...baseResponse,
@@ -8473,6 +9194,7 @@ exit $p.ExitCode
       source_id?: string;
       article_id?: string;
       publishing_job_id?: string;
+      allow_duplicate?: boolean;
     },
   ): Promise<{
     success: boolean;
@@ -8483,6 +9205,86 @@ exit $p.ExitCode
     errorCode?: string;
   }> {
     const settings = await this.ensureSchemaAndContext(workspaceId);
+    const normalizeTitleKey = (t?: string | null) =>
+      (t || '')
+        .replace(/^[\p{Emoji}\s]*\[(CẨM NANG CỘNG ĐỒNG|VIETNAM PLAYBOOK)\]\s*/iu, '')
+        .trim()
+        .toLowerCase();
+
+    if (!options.allow_duplicate) {
+      const targetTitleKey = normalizeTitleKey(options.title);
+      try {
+        const existingGroupPosts = (
+          await this.pool.query<{
+            post_title: string;
+            source_id: string | null;
+            group_url: string;
+            facebook_post_url: string | null;
+            published_at: Date | null;
+          }>(
+            `SELECT post_title, source_id, group_url, facebook_post_url, published_at
+               FROM community_group_posts
+              WHERE workspace_id = $1 AND status = 'published'`,
+            [workspaceId],
+          )
+        ).rows;
+        const dupPost = existingGroupPosts.find(
+          (row) =>
+            isGroupUrlMatch(row.group_url, settings.group_url) &&
+            ((options.source_id && row.source_id === options.source_id) ||
+              (Boolean(targetTitleKey) && normalizeTitleKey(row.post_title) === targetTitleKey)),
+        );
+        if (dupPost) {
+          const when = dupPost.published_at ? formatVnDateTime(new Date(dupPost.published_at), true).short : 'trước đó';
+          return {
+            success: false,
+            errorCode: 'DUPLICATE_GROUP_POST',
+            groupUrl: settings.group_url,
+            postUrl: dupPost.facebook_post_url || settings.group_url,
+            message: `Chủ đề "${options.title}" đã được đăng lên Group "${settings.community_name}" lúc ${when} rồi. Hệ thống đã chặn để không đăng trùng 2 bài cùng nội dung/khác ảnh.`,
+          };
+        }
+
+        const existingJobPosts = (
+          await this.pool.query<{
+            title: string | null;
+            source_id: string | null;
+            utm_url: string | null;
+            external_post_id: string | null;
+            published_at: Date | null;
+          }>(
+            `SELECT c.title, a.evidence->0->>'source_id' AS source_id, j.utm_url, j.external_post_id, j.published_at
+               FROM publishing_jobs j
+               JOIN channels ch ON ch.id = j.channel_id
+               LEFT JOIN contents c ON c.id = j.content_id
+               LEFT JOIN content_artifacts a ON a.id = j.artifact_id
+              WHERE j.workspace_id = $1
+                AND ch.platform_name = 'facebook_group'
+                AND j.status = 'published'`,
+            [workspaceId],
+          )
+        ).rows;
+        const dupJob = existingJobPosts.find(
+          (row) =>
+            isGroupUrlMatch(row.utm_url, settings.group_url) &&
+            ((options.source_id && row.source_id === options.source_id) ||
+              (Boolean(targetTitleKey) && normalizeTitleKey(row.title) === targetTitleKey)),
+        );
+        if (dupJob) {
+          const when = dupJob.published_at ? formatVnDateTime(new Date(dupJob.published_at), true).short : 'trước đó';
+          return {
+            success: false,
+            errorCode: 'DUPLICATE_GROUP_POST',
+            groupUrl: settings.group_url,
+            postUrl: dupJob.external_post_id?.startsWith('http') ? dupJob.external_post_id : settings.group_url,
+            message: `Chủ đề "${options.title}" đã được đăng lên Group "${settings.community_name}" lúc ${when} rồi. Hệ thống đã chặn để không đăng trùng 2 bài cùng nội dung/khác ảnh.`,
+          };
+        }
+      } catch {
+        // Ignore if mock pool omits one of the lookup queries
+      }
+    }
+
     const workerDir = resolveWorkerDir();
     const session = resolveGroupBotSessionFile(workerDir);
     const hasSession = this.hasValidGroupBotSession(session);
@@ -8878,4 +9680,88 @@ function slugifySimple(value: string): string {
       .replace(/^-+|-+$/g, '')
       .slice(0, 80) || 'post'
   );
+}
+
+export async function syncTikTokComments(
+  workspaceId: string,
+  options: { maxComments?: number } = {},
+): Promise<{
+  ok: boolean;
+  scannedCount: number;
+  inserted: number;
+  autoReplied: number;
+  replyErrors: number;
+  comments: Array<{
+    commentKey: string;
+    videoUrl: string;
+    videoTitle?: string;
+    authorName: string;
+    authorHandle?: string;
+    text: string;
+    alreadyReplied?: boolean;
+  }>;
+  message: string;
+  errorCode?: string;
+}> {
+  const service = new CommunityHubService(defaultPool);
+  const scan = await service.syncTikTokComments(workspaceId, { maxComments: options.maxComments });
+
+  let autoReplied = 0;
+  let replyErrors = 0;
+  if (scan.ok) {
+    const settings = await service.getCommunitySettings(workspaceId);
+    if (settings.auto_reply_comments !== false) {
+      const ctxRes = await defaultPool
+        .query<{ snapshot_id: string | null; actor_id: string | null }>(
+          `SELECT k.snapshot_id, a.actor_id
+             FROM agent_automation a
+             LEFT JOIN knowledge_contexts k ON k.workspace_id = a.workspace_id AND k.current
+            WHERE a.workspace_id = $1 LIMIT 1`,
+          [workspaceId],
+        )
+        .catch(() => ({ rows: [] as Array<{ snapshot_id: string | null; actor_id: string | null }> }));
+      const ctxRow = ctxRes.rows[0];
+      if (ctxRow?.snapshot_id && ctxRow.actor_id) {
+        autoReplied = await processReceivedCommunityMessages(
+          defaultPool,
+          workspaceId,
+          ctxRow.actor_id,
+          ctxRow.snapshot_id,
+          15,
+        ).catch(() => 0);
+      } else {
+        const direct = await service.dispatchPendingCommentReplies(workspaceId, { maxBatch: 10 }).catch(() => null);
+        if (direct) {
+          autoReplied = direct.tiktok_replies;
+          replyErrors = direct.failed_count;
+        }
+      }
+    }
+  }
+
+  return {
+    ok: scan.ok,
+    scannedCount: scan.scanned_comments,
+    inserted: scan.ingested,
+    autoReplied,
+    replyErrors,
+    comments: scan.comments,
+    message: scan.message || `Đã quét ${scan.scanned_comments} bình luận TikTok.`,
+    errorCode: scan.errorCode,
+  };
+}
+
+export async function replyToTikTokCommentViaBot(
+  workspaceId: string,
+  params: {
+    commentKey?: string;
+    videoUrl?: string;
+    authorName?: string;
+    authorHandle?: string;
+    commentSnippet?: string;
+    replyText: string;
+  },
+): Promise<{ ok: boolean; verified?: boolean; alreadyReplied?: boolean; message: string; errorCode?: string }> {
+  const service = new CommunityHubService(defaultPool);
+  return service.replyToTikTokCommentViaBot(workspaceId, params);
 }

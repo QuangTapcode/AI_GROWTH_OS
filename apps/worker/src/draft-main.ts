@@ -21,6 +21,7 @@ import { SourceIngestRunner } from './workflow/SourceIngestRunner';
 import { MerchantTikTokCarouselRunner } from './publish/MerchantTikTokCarouselRunner';
 import { GroupMetricsScheduler,loadGroupSchedule,groupErrorCode } from './metrics/GroupMetricsScheduler';
 import { GroupCommentWatcher } from './publish/GroupCommentWatcher';
+import { TikTokCommentWatcher } from './publish/TikTokCommentWatcher';
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
@@ -38,6 +39,7 @@ async function main() {
   let planBusy = false, ingestBusy = false;
   let triggerTick = () => {};
   let groupWatcher: GroupCommentWatcher | undefined;
+  let tikTokWatcher: TikTokCommentWatcher | undefined;
   const runPlan = () => {
     if (planBusy) return;
     planBusy = true;
@@ -149,6 +151,15 @@ async function main() {
         })
         .catch((error) => console.error('[group-comment-watch]', (error as Error).message));
     }
+    if (process.env.TIKTOK_COMMENT_WATCH !== '0') {
+      tikTokWatcher = new TikTokCommentWatcher({
+        apiBase,
+        token,
+        pollMs: Number(process.env.TIKTOK_COMMENT_WATCH_MS ?? 90_000),
+        onIngested: () => { runReplies(); triggerTick(); },
+      });
+      void tikTokWatcher.start().catch((error) => console.error('[tiktok-comment-watch]', (error as Error).message));
+    }
     // 8 agent merchant: API quyết định agent nào tới lượt (Drive 20', Maps 3', lịch đăng 1', báo cáo tối...).
     let merchantBusy = false;
     const triggerMerchantTick = () => {
@@ -227,6 +238,7 @@ async function main() {
   telegramBot.start();
   const stop = () => {
     void groupWatcher?.stop();
+    tikTokWatcher?.stop();
     telegramBot.stop();
     bridge?.close();
     timers.forEach(clearInterval);

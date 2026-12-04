@@ -31,8 +31,10 @@ interface DirectMessage {
     message_thread_id?: number;
     comment_id?: string;
     post_id?: string;
-    comment_source?: 'page' | 'group';
+    comment_source?: 'page' | 'group' | 'tiktok';
     permalink_url?: string | null;
+    video_url?: string | null;
+    author_handle?: string | null;
     from_name?: string | null;
   } | null;
 }
@@ -108,7 +110,12 @@ async function queueDirectReply(
     await client.query('ROLLBACK TO SAVEPOINT sp_queue_direct_settings').catch(() => { });
   }
 
-  if ((message.platform === 'facebook_comment' || message.platform === 'instagram_comment') && settings?.auto_reply_comments === false) {
+  if (
+    (message.platform === 'facebook_comment' ||
+      message.platform === 'instagram_comment' ||
+      message.platform === 'tiktok_comment') &&
+    settings?.auto_reply_comments === false
+  ) {
     return;
   }
 
@@ -129,18 +136,29 @@ async function queueDirectReply(
   const dailyCap = Math.max(10, Math.min(15, Number(settings?.daily_invite_limit ?? 12)));
   const canInviteToday = settings?.auto_invite_enabled !== false && !alreadyInvited && todayInviteCount < dailyCap;
 
-  const isComment = message.platform === 'facebook_comment' || message.platform === 'instagram_comment';
+  const isComment =
+    message.platform === 'facebook_comment' ||
+    message.platform === 'instagram_comment' ||
+    message.platform === 'tiktok_comment';
   const isFacebookComment = message.platform === 'facebook_comment';
+  const isTikTokComment = message.platform === 'tiktok_comment';
   const isTelegram = message.platform === 'telegram_message';
-  const commentSource = message.metadata?.comment_source === 'group' ? 'group' : 'page';
+  const commentSource = isTikTokComment
+    ? 'tiktok'
+    : (message.metadata?.comment_source === 'group' ? 'group' : 'page');
   const commentId = message.metadata?.comment_id;
   const recipient = message.author_contact || (isComment && commentId ? `comment:${commentId}` : null);
 
   let text = result.reply?.trim();
   const groupFallback = `Chào bạn! Cảm ơn bạn đã bình luận và chia sẻ trong Cộng đồng. Hiện tại cẩm nang TripC đang cập nhật thêm thông tin chi tiết về chủ đề này — các thành viên và quản trị viên sẽ hỗ trợ thêm cho bạn ngay bên dưới nhé!`;
   const pageFallback = `Chào bạn! Cảm ơn bạn đã liên hệ TripC. Hiện tại cẩm nang của chúng tôi đang liên tục cập nhật thêm dữ liệu về chủ đề này. Bạn có thể tham gia thảo luận cùng người dân địa phương và cộng đồng tại nhóm Facebook của chúng tôi: ${groupUrl} để nhận được gợi ý nhanh nhất nhé!`;
+  const tiktokFallback = `Cảm ơn bạn đã bình luận! Inbox hoặc theo dõi kênh để TripC hỗ trợ bạn chi tiết nhé ạ.`;
   if (!isTelegram && (!text || text.includes("The verified information needed for this question is unavailable") || text.includes("A human needs to review it"))) {
-    text = isComment && commentSource === 'group' ? groupFallback : pageFallback;
+    text = isTikTokComment
+      ? tiktokFallback
+      : isComment && commentSource === 'group'
+        ? groupFallback
+        : pageFallback;
   }
 
   if (!recipient) {
@@ -152,6 +170,11 @@ async function queueDirectReply(
   }
 
   let outboxText = text ?? '';
+  if (isTikTokComment && outboxText.length > 145) {
+    const sliced = outboxText.slice(0, 142);
+    const spaceIdx = sliced.lastIndexOf(' ');
+    outboxText = `${(spaceIdx > 90 ? sliced.slice(0, spaceIdx) : sliced).trim()}…`;
+  }
   let telegramExtras: Record<string, unknown> = {};
   if (isTelegram) {
     const explicitCommunityAsk = isExplicitCommunityInquiry(message.content);
@@ -201,8 +224,10 @@ async function queueDirectReply(
         ...(isComment ? {
           comment_id: commentId,
           comment_source: commentSource,
-          post_url: message.metadata?.permalink_url || message.post_url || null,
+          post_url: message.metadata?.permalink_url || message.metadata?.video_url || message.post_url || null,
+          video_url: message.metadata?.video_url || message.post_url || null,
           author_name: message.metadata?.from_name || message.author_name || null,
+          author_handle: message.metadata?.author_handle || null,
           question_snippet: message.content ? message.content.slice(0, 140) : null,
           comment_snippet: message.content ? message.content.slice(0, 140) : null,
           invite_group_url: isFacebookComment && commentSource === 'page' && canInviteToday ? groupUrl : null,
@@ -239,7 +264,7 @@ export async function persistCommunityLead(
   if (!artifactRow || artifactRow.role !== 'community') return null;
 
   const direct = artifactRow.task_id ? (await client.query<DirectMessage>(
-    `SELECT id, platform, author_contact, author_name, post_url, content, metadata FROM community_messages WHERE workspace_id = $1 AND task_id = $2 AND (platform IN ('facebook_message', 'telegram_message') OR platform IN ('facebook_comment', 'instagram_message', 'instagram_comment', 'zalo_message')) LIMIT 1`,
+    `SELECT id, platform, author_contact, author_name, post_url, content, metadata FROM community_messages WHERE workspace_id = $1 AND task_id = $2 AND (platform IN ('facebook_message', 'telegram_message') OR platform IN ('facebook_comment', 'instagram_message', 'instagram_comment', 'zalo_message', 'tiktok_comment')) LIMIT 1`,
     [workspaceId, artifactRow.task_id],
   )).rows[0] : undefined;
   if (direct) await queueDirectReply(client, workspaceId, direct, artifactId, artifactRow.payload?.result ?? {});

@@ -73,13 +73,19 @@ export async function ensureAutoTikTokVideo(
     hook: input.hook ?? '',
     cta: input.cta ?? '',
     image_url: input.imageUrl ?? null,
+    music_path: process.env.TIKTOK_MUSIC_PATH?.trim() || null,
   });
 
   await new Promise<void>((resolve, reject) => {
     const child = execFile(
       pythonExe,
       [scriptPath],
-      { timeout: 60_000, maxBuffer: 1024 * 1024, windowsHide: true },
+      {
+        timeout: 120_000,
+        maxBuffer: 2 * 1024 * 1024,
+        windowsHide: true,
+        env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+      },
       (error, _stdout, stderr) => {
         if (error) {
           reject(new Error(`Auto TikTok video render failed: ${stderr?.trim() || error.message}`));

@@ -86,7 +86,7 @@ export async function computeDailyMetrics(db: Pick<Pool, "query">, workspaceId: 
               COUNT(*) FILTER (WHERE status = 'escalated' AND updated_at >= $2 AND updated_at < $3) AS escalated,
               PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM ((metadata->>'replied_at')::timestamptz - received_at)) / 60.0)
                 FILTER (WHERE status = 'replied' AND metadata ? 'replied_at' AND updated_at >= $2 AND updated_at < $3) AS median_minutes
-         FROM community_messages WHERE workspace_id = $1::uuid AND platform IN ('facebook_comment', 'instagram_comment')`),
+         FROM community_messages WHERE workspace_id = $1::uuid AND platform IN ('facebook_comment', 'instagram_comment', 'tiktok_comment')`),
     q(`SELECT COUNT(*) FILTER (WHERE received_at >= $2 AND received_at < $3) AS received,
               COUNT(*) FILTER (WHERE status = 'replied' AND updated_at >= $2 AND updated_at < $3) AS replied
          FROM community_messages WHERE workspace_id = $1::uuid AND platform IN ('facebook_message', 'instagram_message', 'zalo_message', 'telegram_message')`),

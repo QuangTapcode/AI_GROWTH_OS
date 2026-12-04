@@ -55,9 +55,15 @@ apps/api/public/uploads/generated/
 uploads/generated/
 scripts/_out/
 
-# Facebook & Google Maps login sessions (cookies) and browser profiles: never commit
+# Facebook, Google Maps & TikTok login sessions (cookies) and browser profiles: never commit
 **/.fb-session*.json
 apps/worker/.gmaps-profile/
 apps/worker/.gmaps-session.json
 **/.gmaps-session*.json
+apps/worker/.tiktok-session.json
+**/.tiktok-session*.json
+**/.tiktok-bot-tmp/
+apps/worker/.tiktok-session.json
+**/.tiktok-session*.json
+**/.tiktok-bot-tmp/
 apps/worker/.group-admins-cache.json

@@ -19,6 +19,9 @@ import type {
   ReviewApprovalInput,
   SystemException,
   TikTokAuthUrlResponse,
+  TikTokBotActionResponse,
+  TikTokConnectionSummary,
+  TikTokLibraryFile,
   TikTokVideo,
   TikTokVideosResponse,
   UpdateBusinessProfileInput,
@@ -243,8 +246,47 @@ export const growthApi = {
       method: "POST",
       body: {},
     }),
+  getTikTokBotStatus: (workspaceId: string, signal?: AbortSignal) =>
+    apiRequest<{ summary: TikTokConnectionSummary; browser_session: { hasAuthCookies: boolean; accountMask?: string; updatedAt?: string } }>(
+      `${ws(workspaceId)}/integrations/tiktok/bot`,
+      { signal }
+    ),
+  runTikTokBotAction: (
+    workspaceId: string,
+    payload: {
+      action: "status" | "login" | "verify" | "clear_session" | "scan_comments" | "reply_comment";
+      fresh?: boolean;
+      maxComments?: number;
+      commentKey?: string;
+      videoUrl?: string;
+      authorName?: string;
+      authorHandle?: string;
+      commentSnippet?: string;
+      replyText?: string;
+    }
+  ) =>
+    apiRequest<TikTokBotActionResponse>(`${ws(workspaceId)}/integrations/tiktok/bot`, {
+      method: "POST",
+      body: payload,
+    }),
   listTikTokVideos: (workspaceId: string, signal?: AbortSignal) =>
     apiRequest<TikTokVideosResponse>(`${ws(workspaceId)}/tiktok/videos`, { signal }),
+  listTikTokLibrary: (workspaceId: string, signal?: AbortSignal) =>
+    apiRequest<{ items: TikTokLibraryFile[] }>(`${ws(workspaceId)}/tiktok/library`, { signal }),
+  deleteTikTokLibraryFile: (workspaceId: string, filename: string) =>
+    apiRequest<{ deleted: true; filename: string }>(
+      `${ws(workspaceId)}/tiktok/library/${encodeURIComponent(filename)}`,
+      { method: "DELETE" }
+    ),
+  publishTikTokVideoNow: (
+    workspaceId: string,
+    videoId: string,
+    body?: { library_filename?: string; privacy_level?: string }
+  ) =>
+    apiRequest<{ video: TikTokVideo; job_id: string; queued_now: true }>(
+      `${ws(workspaceId)}/tiktok/videos/${encodeURIComponent(videoId)}/publish-now`,
+      { method: "POST", body: body ?? {} }
+    ),
   uploadTikTokVideo: (workspaceId: string, formData: FormData, onProgress?: (percent: number) => void) =>
     uploadTikTokVideo(workspaceId, formData, onProgress),
   requestApproval: (workspaceId: string, artifact: Pick<ContentArtifact, "id" | "version" | "content_hash">) =>

@@ -284,6 +284,8 @@ export type TikTokPrivacyLevel =
   | "MUTUAL_FOLLOW_FRIENDS"
   | "FOLLOWER_OF_CREATOR";
 
+export type TikTokAuthMode = "oauth" | "browser_session" | "both" | "none";
+
 export interface TikTokConnectionSummary {
   connected: boolean;
   expired: boolean;
@@ -294,6 +296,37 @@ export interface TikTokConnectionSummary {
   expires_at: string | null;
   refresh_expires_at: string | null;
   sandbox_privacy_default: TikTokPrivacyLevel;
+  auth_mode?: TikTokAuthMode;
+  oauth_configured?: boolean;
+  browser_session_connected?: boolean;
+  browser_session_updated_at?: string | null;
+  browser_account_mask?: string | null;
+}
+
+export interface TikTokBotActionResponse {
+  ok: boolean;
+  action: string;
+  connected?: boolean;
+  isLoggedIn?: boolean;
+  accountHandle?: string;
+  accountMask?: string;
+  sessionUpdatedAt?: string | null;
+  summary?: TikTokConnectionSummary;
+  scannedCount?: number;
+  inserted?: number;
+  autoReplied?: number;
+  replyErrors?: number;
+  message?: string;
+  errorCode?: string;
+  comments?: Array<{
+    commentKey: string;
+    videoUrl: string;
+    videoTitle?: string;
+    authorName: string;
+    authorHandle?: string;
+    text: string;
+    alreadyReplied?: boolean;
+  }>;
 }
 
 export interface TikTokVideo {
@@ -304,6 +337,8 @@ export interface TikTokVideo {
   hashtags: string[];
   source_artifact_id: string | null;
   video_source_type: "file_upload" | "url";
+  file_name?: string | null;
+  has_local_file?: boolean;
   file_size_bytes: number | null;
   media_url: string | null;
   privacy_level: TikTokPrivacyLevel | string;
@@ -323,9 +358,23 @@ export interface TikTokVideo {
   job_error_message?: string | null;
 }
 
+export interface TikTokLibraryFile {
+  filename: string;
+  size_bytes: number;
+  modified_at: string;
+  origin: "auto_render" | "carousel" | "manual_upload";
+  stream_path: string;
+  linked_video_id: string | null;
+  linked_title: string | null;
+  linked_caption: string | null;
+  linked_status: string | null;
+  linked_publish_id: string | null;
+}
+
 export interface TikTokVideosResponse {
   connection: TikTokConnectionSummary;
   items: TikTokVideo[];
+  library?: TikTokLibraryFile[];
 }
 
 export interface TikTokAuthUrlResponse {

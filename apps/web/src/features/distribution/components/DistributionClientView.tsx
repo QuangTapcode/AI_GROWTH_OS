@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AppShell from "@/features/shell/AppShell";
 import { useWorkspace } from "@/features/shell/WorkspaceProvider";
@@ -8,6 +8,7 @@ import { EmptyBlock, ErrorBlock, LoadingBlock, Toast } from "@/features/shell/St
 import { latestApproval } from "@/features/artifacts/adapters";
 import { ApiError, apiRequest, growthApi } from "@/lib/api";
 import GeneratedPosts, { type SitePost } from "./GeneratedPosts";
+import TikTokStudioSection from "./TikTokStudioSection";
 import type { Channel, ContentArtifact, PublishingJob } from "@/lib/apiTypes";
 import { agentLabel, formatDateTime, humanize, shortCode, timeAgo } from "@/lib/format";
 import { useApiData } from "@/lib/useApiData";
@@ -259,12 +260,13 @@ function AddChannelForm({ onAdded }: { onAdded: (c: Channel) => void }) {
   );
 }
 
-type DistributionTabId = "published_by_date" | "schedule_queue" | "generated_posts" | "channels";
+type DistributionTabId = "published_by_date" | "schedule_queue" | "tiktok_studio" | "generated_posts" | "channels";
 
 function DistributionContent() {
   const { workspace, canEdit, canApprove } = useWorkspace();
   const [toast, setToast] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState<string | null>(null);
+  const [publishingTikTokId, setPublishingTikTokId] = useState<string | null>(null);
   const [syncingStats, setSyncingStats] = useState(false);
   const [publishedDateFilter, setPublishedDateFilter] = useState<string>("");
   const [jobStatusFilter, setJobStatusFilter] = useState<"all" | "pending" | "published" | "failed">("all");
@@ -273,6 +275,19 @@ function DistributionContent() {
   const [pubJobPageSize, setPubJobPageSize] = useState<number>(6);
   const [scheduleJobPage, setScheduleJobPage] = useState<number>(1);
   const [scheduleJobPageSize, setScheduleJobPageSize] = useState<number>(8);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (
+      params.get("tab") === "tiktok" ||
+      params.has("tiktok") ||
+      params.has("tiktok_error") ||
+      window.location.hash.includes("tiktok")
+    ) {
+      setActiveTab("tiktok_studio");
+    }
+  }, []);
 
   const { data, error, loading, reload } = useApiData(workspace.id, async (signal) => {
     const [channels, jobs, artifacts, approvals, integrations, automation, sitePosts, communityHub] = await Promise.all([
@@ -531,6 +546,17 @@ function DistributionContent() {
               }`}
             >
               Lịch xuất bản &amp; Hàng đợi ({data?.jobs.length ?? 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("tiktok_studio")}
+              className={`py-3 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+                activeTab === "tiktok_studio"
+                  ? "border-blue-700 text-blue-700"
+                  : "border-transparent text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              TikTok Studio &amp; Kho Video
             </button>
             <button
               type="button"
@@ -1025,7 +1051,43 @@ function DistributionContent() {
                                           )}
                                         </td>
                                         <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                                          {canEdit && (job.status === "scheduled" || job.status === "publishing") ? (
+                                          {canEdit && job.platform_name === "tiktok" && job.tiktok_video_id && (job.status === "scheduled" || job.status === "failed") ? (
+                                            <div className="flex justify-end gap-1.5">
+                                              <button
+                                                type="button"
+                                                disabled={publishingTikTokId === job.tiktok_video_id}
+                                                onClick={async () => {
+                                                  if (!job.tiktok_video_id) return;
+                                                  setPublishingTikTokId(job.tiktok_video_id);
+                                                  try {
+                                                    await growthApi.publishTikTokVideoNow(workspace.id, job.tiktok_video_id);
+                                                    setToast(`Đã đẩy "${job.content_title}" vào hàng đợi đăng TikTok ngay.`);
+                                                    reload();
+                                                  } catch (err) {
+                                                    setToast(errorText(err, "Không thể đăng video TikTok ngay."));
+                                                  } finally {
+                                                    setPublishingTikTokId(null);
+                                                  }
+                                                }}
+                                                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer disabled:opacity-50"
+                                              >
+                                                {publishingTikTokId === job.tiktok_video_id
+                                                  ? "Đang gửi..."
+                                                  : job.status === "failed"
+                                                    ? "Thử đăng lại"
+                                                    : "Đăng TikTok ngay"}
+                                              </button>
+                                              {job.status === "scheduled" && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => updateJob(job, "cancel")}
+                                                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+                                                >
+                                                  Hủy lịch
+                                                </button>
+                                              )}
+                                            </div>
+                                          ) : canEdit && (job.status === "scheduled" || job.status === "publishing") ? (
                                             <div className="flex justify-end gap-1.5">
                                               <button
                                                 type="button"
@@ -1067,6 +1129,15 @@ function DistributionContent() {
                     )}
                   </section>
                 </div>
+              )}
+
+              {/* TAB TIKTOK STUDIO & KHO VIDEO */}
+              {activeTab === "tiktok_studio" && (
+                <TikTokStudioSection
+                  workspaceId={workspace.id}
+                  canEdit={canEdit}
+                  returnTo="/distribution?tab=tiktok"
+                />
               )}
 
               {/* TAB 3: KHO BÀI VIẾT AGENT ĐÃ SOẠN */}

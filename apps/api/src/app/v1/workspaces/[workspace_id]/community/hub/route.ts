@@ -225,7 +225,7 @@ function getOfflineCommunityHubFallback(workspaceId: string) {
           source_id: "source-danang-guide",
           topic_title: "Cẩm nang du lịch trải nghiệm Đà Nẵng 2026",
           source_url: "https://tripc.ai/blog/cam-nang-du-lich-da-nang-2026",
-          image_url: "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1200&q=80",
+          image_url: "https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?auto=format&fit=crop&w=1200&q=80",
           image_attribution: "Unsplash - Da Nang Travel",
           target_trend: "Du lịch Đà Nẵng tự túc",
           interest_tags: ["du lịch", "Đà Nẵng", "tự túc"],
