@@ -162,10 +162,11 @@ export async function runTikTokBotCommand<T = Record<string, unknown>>(
 
     const tsxCli = path.join(workerDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');
     const script = path.join(workerDir, 'src', 'publish', 'runTikTokStudioBot.ts');
+    const isInteractiveLogin = finalArgs[0] === 'login';
     const child = spawn(process.execPath, [tsxCli, script, ...finalArgs], {
       cwd: workerDir,
       env: { ...process.env, TIKTOK_SESSION_FILE: sessionFile },
-      windowsHide: true,
+      windowsHide: !isInteractiveLogin,
     });
 
     return await new Promise<RunTikTokBotOutput<T>>((resolve) => {

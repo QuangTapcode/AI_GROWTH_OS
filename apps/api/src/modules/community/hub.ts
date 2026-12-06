@@ -2512,9 +2512,7 @@ export class CommunityHubService {
    * topic-matched image URL with zero overlap across discussions or articles.
    */
   private async deduplicateExistingDiscussionAndArtifactImages(workspaceId: string): Promise<void> {
-    // Compute canonical artifact image per source_id / title first so auto-generated daily discussions
-    // share the exact same image as their main post (never causing 2 conflicting images for the same topic),
-    // while avoiding duplicate images across artifacts and standalone discussion threads.
+    // Compute unique topic-matched image URLs for content artifacts & discussions (zero overlap across articles or discussions).
     const topicAssets = getTopicImageAssets(workspaceId);
     const extendedTopicAssets = getExtendedTopicImageAssets(workspaceId);
     const usedUrls = new Set<string>();
@@ -2628,48 +2626,28 @@ export class CommunityHubService {
       )
     ).rows;
 
-    const usedDiscUrls = new Set<string>();
     for (let i = 0; i < discRows.length; i++) {
       const d = discRows[i];
-      const normTitle = (d.title || '')
-        .replace(/^[\p{Emoji}\s]*\[(CẨM NANG CỘNG ĐỒNG|VIETNAM PLAYBOOK)\]\s*/iu, '')
-        .trim()
-        .toLowerCase();
-      const canonicalPostAsset = canonicalAssetByTitle.get(normTitle);
-      if (d.category === 'Thảo luận Bài mới Hàng ngày' && canonicalPostAsset) {
-        if (d.image_url !== canonicalPostAsset.url) {
-          await this.pool.query('UPDATE community_hub_discussions SET image_url = $2 WHERE id = $1', [
-            d.id,
-            canonicalPostAsset.url,
-          ]);
-        }
-        continue;
-      }
-
       const current = d.image_url?.trim() || '';
-      const isUniqueValid =
+      const isUniqueCurrent =
         Boolean(current) &&
-        !usedDiscUrls.has(current) &&
         !usedUrls.has(current) &&
         (discAssets.some((a) => a.url === current) || !current.includes('images.unsplash.com'));
-      if (isUniqueValid) {
-        usedDiscUrls.add(current);
+      if (isUniqueCurrent) {
+        usedUrls.add(current);
         continue;
       }
-
-      const fallbackPool = discAssets.find((a) => !usedDiscUrls.has(a.url) && !usedUrls.has(a.url)) ?? discAssets[i % discAssets.length];
-      const dedicatedAsset = matchAssetForTopic(
+      const nextAsset = matchAssetForTopic(
         d.title || `discussion-${i}`,
         getDiscussionImageAssets(workspaceId),
-        new Set([...usedDiscUrls, ...usedUrls]),
+        usedUrls,
         undefined,
         getExtendedDiscussionImageAssets(workspaceId),
       );
-      const dedicatedUrl = dedicatedAsset?.url || fallbackPool?.url;
-      if (dedicatedUrl && dedicatedUrl !== current) {
-        await this.pool.query('UPDATE community_hub_discussions SET image_url = $2 WHERE id = $1', [d.id, dedicatedUrl]);
+      if (nextAsset && nextAsset.url !== current) {
+        await this.pool.query('UPDATE community_hub_discussions SET image_url = $2 WHERE id = $1', [d.id, nextAsset.url]);
       }
-      if (dedicatedUrl) usedDiscUrls.add(dedicatedUrl);
+      if (nextAsset?.url) usedUrls.add(nextAsset.url);
     }
   }
 
@@ -8321,6 +8299,7 @@ Quy tắc:
             [socialContentId],
           );
         }
+        // Không nhân bản bài đăng Group sang community_hub_discussions.
         return {
           status: 'published' as const,
           ...baseResponse,

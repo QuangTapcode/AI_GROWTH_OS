@@ -230,35 +230,6 @@ export default function TikTokVideoStudio({
     }
   };
 
-  const handleBotAction = async (
-    botAction: "login" | "verify" | "clear_session" | "scan_comments",
-    fresh = false
-  ) => {
-    setBotBusy(true);
-    setBotStatusMessage(null);
-    try {
-      const res = await growthApi.runTikTokBotAction(workspaceId, {
-        action: botAction,
-        ...(botAction === "login" ? { fresh } : {}),
-      });
-      const detail =
-        botAction === "scan_comments"
-          ? res.message ||
-            `Đã quét ${res.scannedCount ?? 0} bình luận TikTok (mới: ${res.inserted ?? 0}, tự động trả lời: ${res.autoReplied ?? 0}).`
-          : res.message || "Đã thực hiện thao tác TikTok Studio.";
-      setBotStatusMessage({ tone: res.ok ? "success" : "error", text: detail });
-      if (res.ok) {
-        onToast(detail);
-        onReload();
-      }
-    } catch (err) {
-      const msg = err instanceof ApiError ? `${err.message} (${err.code})` : "Thao tác TikTok Studio thất bại.";
-      setBotStatusMessage({ tone: "error", text: `Lỗi: ${msg}` });
-    } finally {
-      setBotBusy(false);
-    }
-  };
-
   const handleSelectLibraryItem = (item: TikTokLibraryFile) => {
     setSelectedLibraryFile(item.filename);
     setLibraryError(null);
@@ -289,6 +260,42 @@ export default function TikTokVideoStudio({
       setStatusMessage({ tone: "error", text: `Lỗi: ${msg}` });
     } finally {
       setDeletingFile(null);
+    }
+  };
+
+  const handleBotAction = async (
+    botAction: "login" | "verify" | "clear_session" | "scan_comments",
+    fresh = false
+  ) => {
+    setBotBusy(true);
+    setBotStatusMessage(
+      botAction === "login"
+        ? {
+            tone: "info",
+            text: "Đã mở cửa sổ Microsoft Edge để đăng nhập TikTok Studio (nếu chưa thấy nổi lên, hãy kiểm tra biểu tượng Microsoft Edge dưới thanh Taskbar). Sau khi đăng nhập xong, hệ thống sẽ tự lưu phiên .tiktok-session.json.",
+          }
+        : null
+    );
+    try {
+      const res = await growthApi.runTikTokBotAction(workspaceId, {
+        action: botAction,
+        ...(botAction === "login" ? { fresh } : {}),
+      });
+      const detail =
+        botAction === "scan_comments"
+          ? res.message ||
+            `Đã quét ${res.scannedCount ?? 0} bình luận TikTok (mới: ${res.inserted ?? 0}, tự động trả lời: ${res.autoReplied ?? 0}).`
+          : res.message || "Đã thực hiện thao tác TikTok Studio.";
+      setBotStatusMessage({ tone: res.ok ? "success" : "error", text: detail });
+      if (res.ok) {
+        onToast(detail);
+        onReload();
+      }
+    } catch (err) {
+      const msg = err instanceof ApiError ? `${err.message} (${err.code})` : "Thao tác TikTok Studio thất bại.";
+      setBotStatusMessage({ tone: "error", text: `Lỗi: ${msg}` });
+    } finally {
+      setBotBusy(false);
     }
   };
 
@@ -525,7 +532,7 @@ export default function TikTokVideoStudio({
               className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3.5 py-2 cursor-pointer disabled:opacity-50"
             >
               {botBusy
-                ? "Đang mở trình duyệt…"
+                ? "Đang chờ đăng nhập trên Edge…"
                 : connection.browser_session_connected
                   ? "Đăng nhập lại TikTok Studio"
                   : "Đăng nhập TikTok Studio (Trình duyệt)"}

@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Growth OS — Welcome to Vietnam</title>
+<meta name="description" content="Discover Vietnam's best places to stay and visit — from Ha Long Bay and Hoi An Ancient Town to Da Nang, Hue and Phu Quoc.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gilda+Display&family=Urbanist:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#1d1a1c;
+  --muted:#5c5156;
+  --light-muted:#8a7f83;
+  --orange:#f39419;
+  --star:#f7c325;
+  --heart:#ff4d5e;
+  --ease:cubic-bezier(.65,0,.35,1);
+  --out:cubic-bezier(.16,1,.3,1);
+}
+*,*::before,*::after{box-sizing:border-box}
+html{background:#f7d9c6;scroll-behavior:smooth}
+body{
+  margin:0;padding:0;
+  min-height:100vh;
+  background:linear-gradient(180deg,#f7d9c6 0,#f7d9c6 115vh,#fbe7da 175vh,#fdf0e7 100%);
+  color:var(--ink);
+  font-family:"Urbanist",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+@media (pointer:fine){html,body,*{cursor:none!important}}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+a{color:inherit;text-decoration:none}
+
+/* Cursor */
+.kr-cursor{
+  position:fixed;top:0;left:0;width:26px;height:26px;
+  margin-left:-13px;margin-top:-13px;border-radius:50%;
+  background:rgba(72,62,68,.55);border:0 solid transparent;
+  pointer-events:none;z-index:9999;
+  transition:width .25s var(--out),height .25s var(--out),margin .25s var(--out),background-color .25s var(--out),border-width .25s var(--out),border-color .25s var(--out);
+}
+.kr-cursor.is-hover{width:38px;height:38px;margin-left:-19px;margin-top:-19px;background:rgba(72,62,68,.35)}
+.kr-cursor.is-down{width:44px;height:44px;margin-left:-22px;margin-top:-22px;background:transparent;border:5px solid rgba(20,16,18,.9)}
+.kr-cursor.is-rec{width:50px;height:50px;margin-left:-25px;margin-top:-25px}
+.kr-cursor.is-rec.is-hover{width:58px;height:58px;margin-left:-29px;margin-top:-29px}
+.kr-cursor.is-rec.is-down{width:62px;height:62px;margin-left:-31px;margin-top:-31px;background:transparent;border:7px solid rgba(20,16,18,.9)}
+@media (pointer:coarse){.kr-cursor{display:none!important}}
+
+/* Nav */
+.kr-nav{
+  position:fixed;top:0;left:0;right:0;height:74px;
+  padding:0 clamp(20px,9.5vw,170px);
+  display:flex;align-items:center;justify-content:space-between;
+  z-index:80;background:transparent;color:rgba(255,255,255,.92);
+  border-bottom:1px solid rgba(255,255,255,.28);
+  transition:background-color .5s ease,color .5s ease,border-color .5s ease;
+}
+.kr-nav.is-solid{
+  background:rgba(247,217,198,.86);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  color:var(--ink);border-bottom-color:rgba(29,26,28,.08);
+}
+.kr-nav-left{display:flex;align-items:center}
+.kr-logo{font-size:26px;font-weight:300;letter-spacing:-.015em;white-space:nowrap}
+.kr-nav-div{width:1px;height:42px;margin:0 28px;background:currentColor;opacity:.45}
+.kr-vis-btn{display:inline-flex;align-items:center;gap:5px;font-size:12.5px}
+.kr-vis-btn svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.7}
+.kr-nav-center{display:flex;align-items:center;gap:44px}
+.kr-nav-link{position:relative;font-size:14.5px;padding:4px 0}
+.kr-nav-link::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:1.5px;background:currentColor;
+  transform:scaleX(0);transform-origin:right center;transition:transform .36s var(--ease);
+}
+.kr-nav-link:hover::after{transform:scaleX(1);transform-origin:left center}
+.kr-nav-right{position:relative;display:flex;align-items:center;gap:14px}
+.kr-host-link{font-size:14px;font-weight:500;white-space:nowrap;transition:opacity .25s}
+.kr-host-link:hover{opacity:.72}
+.kr-enter-btn{
+  display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 16px;border-radius:99px;
+  background:var(--orange);color:#fff;font-size:13.5px;font-weight:600;white-space:nowrap;
+  box-shadow:0 6px 20px rgba(243,148,25,.34);transition:transform .25s var(--out),background-color .25s;
+}
+.kr-enter-btn:hover{transform:translateY(-1px);background:#e3830b}
+.kr-enter-btn svg{width:14px;height:14px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.kr-os-menu{
+  position:absolute;top:calc(100% + 12px);right:0;width:236px;padding:8px;border-radius:16px;
+  background:#fff;color:var(--ink);box-shadow:0 18px 48px rgba(70,40,35,.18);display:none;flex-direction:column;gap:2px;z-index:95;
+}
+.kr-os-menu.is-open{display:flex}
+.kr-os-menu small{padding:6px 12px 4px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--light-muted)}
+.kr-os-menu a{padding:9px 12px;border-radius:10px;font-size:13.5px;font-weight:500}
+.kr-os-menu a:hover{background:#fbe7da}
+.kr-globe-btn{display:grid;place-items:center;width:32px;height:32px}
+.kr-globe-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.4}
+.kr-user-pill{
+  display:inline-flex;align-items:center;gap:10px;height:36px;padding:0 7px 0 10px;
+  border:1.5px solid currentColor;border-radius:9px;
+}
+.kr-user-pill .burger{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.6}
+.kr-user-badge{width:22px;height:22px;border-radius:50%;background:currentColor;display:grid;place-items:center}
+.kr-user-badge svg{width:13px;height:13px;fill:none;stroke:#483e44;stroke-width:1.7}
+.kr-nav.is-solid .kr-user-badge svg{stroke:#f7d9c6}
+
+/* Hero */
+.kr-hero{position:relative;width:100%;height:100vh;min-height:680px}
+.kr-hero-stage{position:absolute;inset:0;overflow:hidden}
+.kr-slide-stack{position:absolute;inset:0;will-change:transform}
+.kr-slide{position:absolute;inset:0;overflow:hidden;visibility:hidden;z-index:0;pointer-events:none}
+.kr-slide.is-base{visibility:visible;z-index:1}
+.kr-slide.is-incoming{visibility:visible;z-index:2}
+.kr-slide-photo{position:absolute;inset:-3%;background-size:cover;background-repeat:no-repeat;transform:scale(1.04);will-change:transform}
+.kr-slide-tint{position:absolute;inset:0;background:linear-gradient(180deg,rgba(84,64,74,.42) 0%,rgba(84,64,74,.08) 26%,transparent 46%)}
+.kr-slide-title{
+  position:absolute;left:2.6vw;top:calc(74px + 3.2vh);margin:0;
+  font-weight:700;font-size:8.25vw;line-height:.9;letter-spacing:-.015em;
+  text-transform:uppercase;white-space:nowrap;user-select:none;
+}
+.kr-slide-title.is-two{font-size:9.6vw;left:7vw;top:calc(74px + 5vh);line-height:.95}
+.kr-line{display:block}
+.kr-wmask{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.05em;margin-right:.24em}
+.kr-wmask:last-child{margin-right:0}
+.kr-word{
+  display:inline-block;
+  background:linear-gradient(180deg,rgba(255,255,255,.97) 0%,rgba(255,255,255,.86) 36%,rgba(255,255,255,.16) 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  transform:translateY(105%);transition:transform 1.15s var(--out);
+}
+body.is-ready .kr-word{transform:translateY(0)}
+.kr-mist{
+  position:absolute;top:-8%;bottom:-8%;width:34vw;z-index:3;pointer-events:none;opacity:0;
+  background:radial-gradient(ellipse at center,rgba(255,236,226,.75) 0%,rgba(255,236,226,.36) 44%,transparent 74%);
+  filter:blur(10px);
+}
+.kr-cloud-top{
+  position:absolute;left:-4%;right:-4%;top:-30%;height:80%;z-index:6;pointer-events:none;opacity:0;
+  mix-blend-mode:screen;
+  -webkit-mask-image:linear-gradient(180deg,#000 0%,#000 62%,transparent 100%);
+  mask-image:linear-gradient(180deg,#000 0%,#000 62%,transparent 100%);
+}
+.kr-cloud-top div{position:absolute;inset:0;background-size:cover;background-position:center bottom;transform:scaleY(-1)}
+.kr-cloud-bank{position:absolute;left:-4%;right:-4%;bottom:-6%;height:78%;z-index:7;pointer-events:none;transform-origin:center bottom}
+.kr-cloud-layer{
+  position:absolute;inset:0;background-size:cover;background-position:center bottom;mix-blend-mode:screen;
+  -webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 38%);
+  mask-image:linear-gradient(180deg,transparent 0%,#000 38%);
+}
+.kr-cloud-front{animation:cFront 26s ease-in-out infinite alternate}
+.kr-cloud-back{opacity:.85;animation:cBack 34s ease-in-out infinite alternate}
+@keyframes cFront{from{transform:translate3d(-2.5%,0,0)}to{transform:translate3d(2.5%,0,0)}}
+@keyframes cBack{from{transform:scaleX(-1) translate3d(-3%,-2%,0)}to{transform:scaleX(-1) translate3d(3%,2%,0)}}
+.kr-hero-fade{
+  position:absolute;left:0;right:0;bottom:0;height:46%;z-index:8;pointer-events:none;
+  background:linear-gradient(180deg,rgba(247,217,198,0) 0%,rgba(247,217,198,.45) 45%,rgba(247,217,198,.92) 82%,#f7d9c6 100%);
+}
+
+/* Rail */
+.kr-rail{position:absolute;inset:0;z-index:12;pointer-events:none}
+.kr-ring{
+  position:absolute;border-radius:50%;border:1.6px solid rgba(255,255,255,.5);opacity:0;
+  transition:top .9s var(--ease),left .9s var(--ease),width .9s var(--ease),height .9s var(--ease),opacity .9s var(--out);
+}
+body.is-ready .kr-ring{opacity:1}
+.kr-thumb{
+  position:absolute;border-radius:50%;border:3px solid rgba(255,255,255,.92);
+  box-shadow:0 10px 26px rgba(60,30,30,.28);background-size:cover;background-position:center;
+  pointer-events:auto;transform:scale(0);
+  transition:top .9s var(--ease),left .9s var(--ease),width .9s var(--ease),height .9s var(--ease),transform .65s var(--out),box-shadow .35s var(--out);
+}
+body.is-ready .kr-thumb{transform:scale(1)}
+body.is-ready .kr-thumb:hover{transform:scale(1.07);box-shadow:0 16px 36px rgba(50,22,22,.42)}
+.kr-thumb::after{
+  content:"";position:absolute;inset:-12px;border-radius:50%;border:1.6px solid rgba(255,255,255,.55);
+  opacity:0;transform:scale(.92);transition:opacity .5s var(--ease),transform .5s var(--ease);
+}
+.kr-thumb.is-active::after{opacity:1;transform:scale(1)}
+.kr-conn{
+  position:absolute;height:3px;border-radius:99px;background:#fff;transform-origin:right center;transform:scaleX(0);
+  transition:top .9s var(--ease),left .9s var(--ease),width .9s var(--ease),transform .48s var(--ease);
+}
+.kr-conn.is-shown{transform:scaleX(1)}
+.kr-cap{position:absolute;transform:translateY(-50%);display:flex;align-items:center;gap:16px;transition:top .9s var(--ease),right .9s var(--ease)}
+.kr-cap-bar{width:3px;border-radius:99px;background:#fff;transform-origin:top center;transform:scaleY(0);transition:transform .6s var(--out)}
+.kr-cap.is-shown .kr-cap-bar{transform:scaleY(1)}
+.kr-cap-txt{color:#fff;text-shadow:0 4px 22px rgba(45,25,32,.35);clip-path:inset(0 100% 0 0);transition:clip-path .9s var(--out)}
+.kr-cap.is-shown .kr-cap-txt{clip-path:inset(0 0% 0 0)}
+.kr-cap-h{margin:0 0 6px;font-size:clamp(26px,2.75vw,40px);font-weight:300;line-height:1.08;white-space:nowrap}
+.kr-cap-p{margin:0;font-size:clamp(12px,1vw,14.5px);line-height:1.42;opacity:.88;max-width:250px}
+
+/* Search Bar */
+.kr-search-wrap{
+  position:absolute;left:50%;bottom:calc(20vh + 2px);width:min(900px,calc(100% - 40px));z-index:35;
+  transform:translate3d(-50%,30px,0);opacity:0;transition:transform 1s var(--out),opacity 1s var(--out);
+}
+body.is-ready .kr-search-wrap{transform:translate3d(-50%,0,0);opacity:1}
+.kr-search-bar{
+  height:90px;padding:9px 22px 9px 14px;border-radius:26px;background:rgba(255,255,255,.93);
+  backdrop-filter:blur(10px);box-shadow:0 18px 60px rgba(120,70,60,.16);display:flex;align-items:center;gap:6px;
+}
+.kr-field{
+  flex:1;height:72px;padding:0 18px;border-radius:14px;display:flex;flex-direction:column;justify-content:center;
+  text-align:left;transition:background-color .25s var(--out),box-shadow .25s var(--out);
+}
+.kr-field.is-dest{flex:1.35}
+.kr-field:hover,.kr-field.is-raised{background:#fff;box-shadow:0 8px 24px rgba(120,80,70,.14)}
+.kr-ftop{display:flex;align-items:center;gap:8px}
+.kr-ftop svg{width:16px;height:16px;stroke:var(--ink);fill:none;stroke-width:1.5;flex-shrink:0}
+.kr-flbl{font-size:21px;font-weight:500;line-height:1.15;white-space:nowrap}
+.kr-fsub{margin-top:3px;padding-left:24px;font-size:13px;color:var(--light-muted);white-space:nowrap}
+.kr-fsub.has-val{color:var(--muted);font-weight:500}
+.kr-send{
+  width:40px;height:40px;border-radius:11px;background:var(--ink);color:#fff;display:grid;place-items:center;
+  flex-shrink:0;margin-left:8px;transition:transform .28s var(--out);
+}
+.kr-send:hover{transform:scale(1.1) rotate(-8deg)}
+.kr-send svg{width:17px;height:17px;stroke:#fff;fill:none;stroke-width:1.7}
+
+.kr-pop{
+  position:absolute;top:calc(100% + 12px);background:#fff;border-radius:18px;
+  box-shadow:0 24px 64px rgba(95,52,44,.22);padding:20px 22px;z-index:60;display:none;
+  animation:popIn .25s var(--out);
+}
+.kr-pop.is-open{display:block}
+@keyframes popIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+.kr-cal-pop{left:26%;width:302px}
+.kr-cal-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;font-weight:600;font-size:15.5px}
+.kr-cal-nav{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:18px}
+.kr-cal-nav:hover{background:#f7d9c6}
+.kr-cal-wk,.kr-cal-grid{display:grid;grid-template-columns:repeat(7,34px);justify-content:space-between;row-gap:4px}
+.kr-cal-wk span{height:26px;display:grid;place-items:center;font-size:11.5px;font-weight:600;color:var(--light-muted)}
+.kr-cal-d{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-size:13px;font-weight:500}
+.kr-cal-d:hover:not(:disabled):not(.is-edge){background:#f7d9c6}
+.kr-cal-d:disabled{opacity:.28;pointer-events:none}
+.kr-cal-d.is-mid{background:#fbe7da;border-radius:6px}
+.kr-cal-d.is-edge{background:var(--ink);color:#fff;font-weight:600}
+.kr-guest-pop{right:52px;width:280px}
+.kr-grow{display:flex;align-items:center;justify-content:space-between;padding:10px 0}
+.kr-grow+.kr-grow{border-top:1px solid rgba(29,26,28,.08)}
+.kr-step{display:flex;align-items:center;gap:12px}
+.kr-sbtn{width:30px;height:30px;border-radius:50%;border:1.3px solid rgba(29,26,28,.24);display:grid;place-items:center;font-size:16px}
+.kr-sbtn:hover:not(:disabled){background:var(--ink);color:#fff}
+.kr-sbtn:disabled{opacity:.32}
+
+/* Stays */
+.kr-stays{position:relative;z-index:20;margin-top:-17vh;padding:0 clamp(20px,9.5vw,170px) 110px}
+.kr-stays-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:30px}
+.kr-serif{margin:0;font-family:"Gilda Display",Georgia,serif;font-weight:400;font-size:clamp(26px,2.45vw,36px)}
+.kr-see-all{padding:9px 22px;border:1.4px solid var(--ink);border-radius:20px;font-size:13.5px;font-weight:500;transition:.25s}
+.kr-see-all:hover{background:var(--ink);color:#fff}
+.kr-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2.2vw,30px)}
+.kr-card{
+  position:relative;aspect-ratio:203/268;border-radius:12px;overflow:hidden;
+  box-shadow:0 12px 30px rgba(110,60,50,.16);background:#e9cbb8;
+  opacity:0;transform:translate3d(0,40px,0);transition:opacity .85s var(--out),transform .85s var(--out),box-shadow .4s var(--out);
+}
+.kr-card.is-vis{opacity:1;transform:translate3d(0,0,0)}
+.kr-card.is-vis:hover{transform:translate3d(0,-6px,0);box-shadow:0 22px 44px rgba(95,48,38,.26)}
+.kr-card-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform 1.2s var(--out)}
+.kr-card:hover .kr-card-img{transform:scale(1.07)}
+.kr-card-grad{position:absolute;inset:0;background:linear-gradient(180deg,rgba(20,14,16,.08) 0%,transparent 42%,rgba(18,12,15,.78) 100%)}
+.kr-ppill{
+  position:absolute;top:12px;left:12px;padding:5px 9px;border-radius:6px;
+  background:rgba(255,255,255,.82);backdrop-filter:blur(6px);font-size:11.5px;font-weight:700;z-index:2;
+}
+.kr-ppill span{font-weight:500;opacity:.6}
+.kr-heart{
+  position:absolute;top:11px;right:11px;width:30px;height:30px;border-radius:50%;
+  background:rgba(255,255,255,.92);display:grid;place-items:center;z-index:3;
+}
+.kr-heart svg{width:15px;height:15px;stroke:var(--ink);fill:none;stroke-width:1.8}
+.kr-heart.is-liked svg{fill:var(--heart);stroke:var(--heart)}
+.kr-heart.is-pop{animation:hPop .36s var(--out)}
+@keyframes hPop{45%{transform:scale(1.35)}}
+.kr-cmeta{position:absolute;left:14px;right:14px;bottom:14px;z-index:2;color:#fff}
+.kr-cname{margin:0 0 4px;font-size:15.5px;font-weight:600}
+.kr-cloc{display:flex;align-items:center;gap:4px;font-size:12px;opacity:.86;margin-bottom:6px}
+.kr-cloc svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.7}
+.kr-cstars{display:flex;align-items:center;gap:3px;font-size:12px;font-weight:600}
+.kr-cstars svg{width:12px;height:12px;fill:var(--star)}
+.kr-cstars span{margin-left:4px}
+
+/* Detail & Flight */
+.kr-flight{position:fixed;z-index:120;object-fit:cover;pointer-events:none;display:none;box-shadow:0 22px 54px rgba(50,26,22,.28)}
+.kr-detail{
+  position:fixed;inset:0;z-index:70;overflow-y:auto;overflow-x:hidden;
+  background:linear-gradient(180deg,#f7d9c6 0,#f7d9c6 290px,#fff 290px,#fff 100%);
+  opacity:0;pointer-events:none;transition:opacity .55s ease;
+}
+.kr-detail.is-open{opacity:1;pointer-events:auto}
+.kr-detail-in{padding:98px clamp(20px,9.5vw,170px) 96px;max-width:1680px;margin:0 auto}
+.kr-crumb{display:flex;flex-wrap:wrap;gap:8px;font-size:12.5px;margin-bottom:24px}
+.kr-crumb .muted{color:var(--light-muted)}
+.kr-dcols{display:grid;grid-template-columns:1.18fr 1fr;gap:clamp(28px,4vw,58px);align-items:start}
+.kr-dmain{position:relative;width:100%;aspect-ratio:512/445;border-radius:10px;overflow:hidden;background:#efe2d9}
+.kr-dmain.is-wait{opacity:0}
+.kr-dmain img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.kr-dthumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+.kr-dthumb{position:relative;aspect-ratio:1/1;border-radius:10px;overflow:hidden;transition:transform .32s var(--out)}
+.kr-dthumb:hover{transform:translateY(-5px)}
+.kr-dthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.kr-dmore{position:absolute;inset:0;background:rgba(22,18,20,.54);color:#fff;display:grid;place-items:center;font-size:22px;font-weight:600}
+.kr-dstag{opacity:0;transform:translate3d(0,26px,0);transition:opacity .65s var(--out),transform .65s var(--out)}
+.kr-detail.is-in .kr-dstag{opacity:1;transform:translate3d(0,0,0)}
+.kr-dtitle{margin:0 0 10px;font-family:"Gilda Display",serif;font-weight:400;font-size:clamp(30px,2.8vw,38px)}
+.kr-dhost{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--muted);margin-bottom:24px}
+.kr-dhost img{width:20px;height:20px;border-radius:50%;object-fit:cover}
+.kr-dabout-h{margin:0 0 10px;font-family:"Gilda Display",serif;font-weight:400;font-size:22px}
+.kr-dabout-p{margin:0 0 24px;font-size:14.5px;line-height:1.65;color:var(--muted)}
+.kr-bcard{background:#fff;border-radius:18px;padding:22px 24px;box-shadow:0 14px 42px rgba(70,40,35,.1);border:1px solid rgba(29,26,28,.06);margin-bottom:26px}
+.kr-bprice{font-size:26px;font-weight:700;margin-bottom:16px}
+.kr-bprice span{font-size:14px;font-weight:400;color:var(--light-muted)}
+.kr-bdates{display:grid;grid-template-columns:1fr 1fr;background:#f5f3f4;border-radius:12px;padding:12px 16px;gap:12px;margin-bottom:14px}
+.kr-bdates small{display:block;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--light-muted);margin-bottom:3px}
+.kr-bguests{display:flex;align-items:center;justify-content:space-between;padding:8px 2px 18px;font-size:14.5px;font-weight:500}
+.kr-book-btn{width:100%;height:48px;border-radius:99px;background:var(--orange);color:#fff;font-size:15px;font-weight:600;transition:.28s}
+.kr-book-btn.is-booked{background:#1f9d63}
+.kr-rate-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 0;border-top:1px solid rgba(29,26,28,.1);border-bottom:1px solid rgba(29,26,28,.1);margin-bottom:24px}
+.kr-rstars{display:flex;gap:3px;margin-top:4px}
+.kr-rstars svg{width:13px;height:13px;fill:var(--heart)}
+.kr-avs{display:flex;align-items:center}
+.kr-avs img{width:38px;height:38px;border-radius:50%;object-fit:cover;border:2px solid #fff;margin-left:-10px}
+.kr-avs img:first-child{margin-left:0}
+.kr-rpill{padding:8px 18px;border:1.3px solid var(--ink);border-radius:99px;font-size:13px;font-weight:500}
+.kr-rpill:hover,.kr-rpill.is-on{background:var(--ink);color:#fff}
+.kr-am-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 18px;margin-top:14px}
+.kr-am{display:flex;align-items:center;gap:9px;font-size:13.5px;color:var(--muted)}
+.kr-am svg{width:18px;height:18px;stroke:var(--ink);fill:none;stroke-width:1.4}
+.kr-sim{margin-top:68px}
+.kr-sim .kr-serif{margin-bottom:26px}
+
+@media (max-width:1000px){
+  .kr-nav-center,.kr-host-link{display:none}
+  .kr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kr-dcols{grid-template-columns:1fr}
+  .kr-cal-pop{left:16px}
+}
+@media (max-width:640px){
+  .kr-nav-div,.kr-vis-btn{display:none}
+  .kr-slide-title,.kr-slide-title.is-two{font-size:13.5vw;left:5vw;top:calc(74px + 3vh);max-width:80vw;white-space:normal;line-height:.94}
+  .kr-conn,.kr-cap{display:none}
+  .kr-search-wrap{bottom:16vh;width:calc(100% - 28px)}
+  .kr-search-bar{height:auto;padding:12px;border-radius:20px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .kr-field,.kr-field.is-dest{height:62px;padding:0 12px}
+  .kr-flbl{font-size:16.5px}
+  .kr-fsub{font-size:11.5px;padding-left:22px}
+  .kr-send{grid-column:1/-1;width:100%;height:44px;margin-left:0}
+  .kr-cal-pop,.kr-guest-pop{left:50%;right:auto;transform:translateX(-50%);width:min(302px,calc(100vw - 28px))}
+  .kr-stays{margin-top:-8vh}
+  .kr-am-grid{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="kr-cursor" id="cursor" aria-hidden="true"></div>
+<img class="kr-flight" id="flight" alt="" aria-hidden="true">
+
+<header class="kr-nav" id="nav">
+  <div class="kr-nav-left">
+    <button type="button" class="kr-logo" id="logoBtn">AI Growth OS</button>
+    <span class="kr-nav-div" aria-hidden="true"></span>
+    <button type="button" class="kr-vis-btn" id="navVisBtn">
+      <span>Visitors</span>
+      <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+  </div>
+  <nav class="kr-nav-center" aria-label="Primary">
+    <a href="#stays" class="kr-nav-link">Apartments</a>
+    <a href="#hero" class="kr-nav-link" id="whereLink">Where to go</a>
+    <a href="#stays" class="kr-nav-link">Contact Us</a>
+  </nav>
+  <div class="kr-nav-right" id="navRight">
+    <a href="/office" class="kr-host-link">3D Office</a>
+    <a href="/dashboard" class="kr-enter-btn" id="enterOsBtn">
+      <span>Enter System</span>
+      <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </a>
+    <button type="button" class="kr-globe-btn" id="globeBtn" aria-label="Region">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5a14.5 14.5 0 0 1 0 19M12 2.5a14.5 14.5 0 0 0 0 19"/></svg>
+    </button>
+    <button type="button" class="kr-user-pill" id="userPill" aria-label="Account">
+      <svg class="burger" viewBox="0 0 24 24"><line x1="3" y1="7" x2="21" y2="7"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="17" x2="21" y2="17"/></svg>
+      <span class="kr-user-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/></svg></span>
+    </button>
+    <div class="kr-os-menu" id="osMenu">
+      <small>AI Growth OS Portal</small>
+      <a href="/dashboard">Growth Dashboard</a>
+      <a href="/office">3D Autonomous Office</a>
+      <a href="/agents">8 AI Agents</a>
+      <a href="/distribution">Distribution &amp; TikTok</a>
+      <a href="/community-growth">Community Growth</a>
+      <a href="/login">Sign In</a>
+    </div>
+  </div>
+</header>
+
+<main id="mainLanding">
+  <section class="kr-hero" id="hero">
+    <div class="kr-hero-stage">
+      <div class="kr-slide-stack" id="slideStack"></div>
+      <div class="kr-cloud-top" id="cloudTop"><div></div></div>
+      <div class="kr-cloud-bank" id="cloudBank">
+        <div class="kr-cloud-layer kr-cloud-back"></div>
+        <div class="kr-cloud-layer kr-cloud-front"></div>
+      </div>
+      <div class="kr-hero-fade"></div>
+      <div class="kr-rail" id="rail">
+        <div class="kr-ring" id="ringIn"></div>
+        <div class="kr-ring" id="ringOut"></div>
+        <div id="thumbsHost"></div>
+        <div class="kr-conn" id="conn"></div>
+        <div class="kr-cap" id="cap">
+          <span class="kr-cap-bar" id="capBar"></span>
+          <div class="kr-cap-txt">
+            <p class="kr-cap-h" id="capH">Discover Vietnam</p>
+            <p class="kr-cap-p" id="capP">Discover Vietnam's best places to stay and visit. Find timeless coastal bays and heritage sanctuaries for you and your family</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="kr-search-wrap" id="searchWrap">
+      <div class="kr-search-bar">
+        <button type="button" class="kr-field is-dest" data-f="dest">
+          <span class="kr-ftop"><svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span class="kr-flbl">Vietnam</span></span>
+          <span class="kr-fsub">Choose the destination</span>
+        </button>
+        <button type="button" class="kr-field is-raised" data-f="in">
+          <span class="kr-ftop"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span class="kr-flbl">Check in</span></span>
+          <span class="kr-fsub" id="inSub">Add date</span>
+        </button>
+        <button type="button" class="kr-field" data-f="out">
+          <span class="kr-ftop"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span class="kr-flbl">Check out</span></span>
+          <span class="kr-fsub" id="outSub">Add date</span>
+        </button>
+        <button type="button" class="kr-field" data-f="guests">
+          <span class="kr-ftop"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="kr-flbl">Visitors</span></span>
+          <span class="kr-fsub" id="guestSub">Add guests</span>
+        </button>
+        <button type="button" class="kr-send" id="sendBtn" aria-label="Search">
+          <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </button>
+      </div>
+
+      <div class="kr-pop kr-cal-pop" id="calPop">
+        <div class="kr-cal-hd">
+          <button type="button" class="kr-cal-nav" id="prevM">‹</button>
+          <span id="calTitle">December 2026</span>
+          <button type="button" class="kr-cal-nav" id="nextM">›</button>
+        </div>
+        <div class="kr-cal-wk"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+        <div class="kr-cal-grid" id="calGrid"></div>
+      </div>
+
+      <div class="kr-pop kr-guest-pop" id="guestPop">
+        <div class="kr-grow">
+          <div><div style="font-weight:600;font-size:15px">Adults</div><div style="font-size:12px;color:var(--light-muted)">Ages 13+</div></div>
+          <div class="kr-step"><button type="button" class="kr-sbtn" id="adMinus">−</button><span id="adVal">2</span><button type="button" class="kr-sbtn" id="adPlus">+</button></div>
+        </div>
+        <div class="kr-grow">
+          <div><div style="font-weight:600;font-size:15px">Children</div><div style="font-size:12px;color:var(--light-muted)">Ages 2–12</div></div>
+          <div class="kr-step"><button type="button" class="kr-sbtn" id="chMinus">−</button><span id="chVal">0</span><button type="button" class="kr-sbtn" id="chPlus">+</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kr-stays" id="stays">
+    <div class="kr-stays-hd">
+      <h2 class="kr-serif">Recomended Places to Stay</h2>
+      <button type="button" class="kr-see-all" onclick="document.getElementById('stays').scrollIntoView({behavior:'smooth'})">See All</button>
+    </div>
+    <div class="kr-grid" id="cardsGrid"></div>
+  </section>
+</main>
+
+<div class="kr-detail" id="detail">
+  <div class="kr-detail-in">
+    <nav class="kr-crumb kr-dstag" style="transition-delay:0ms">
+      <button type="button" id="homeCrumb">Home</button><span>›</span><span>Type of places to stay</span><span>›</span><span>Villas</span><span>›</span><span class="muted" id="crumbName"></span>
+    </nav>
+    <div class="kr-dcols">
+      <div>
+        <div class="kr-dmain" id="dMain"><img id="dImg700" alt=""><img id="dImg1400" alt=""><button type="button" class="kr-heart" id="dHeart"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button></div>
+        <div class="kr-dthumbs kr-dstag" style="transition-delay:70ms" id="dThumbs"></div>
+      </div>
+      <div>
+        <div class="kr-dstag" style="transition-delay:70ms">
+          <h2 class="kr-dtitle" id="dTitle"></h2>
+          <div class="kr-dhost"><span>Hosted by</span><img id="dHostAv" alt="Linh Nguyen"><strong style="color:var(--ink)">Linh Nguyen</strong></div>
+        </div>
+        <div class="kr-dstag" style="transition-delay:140ms">
+          <h3 class="kr-dabout-h" id="dAboutH"></h3>
+          <p class="kr-dabout-p" id="dAboutP">Nestled along the quiet banks of the Thu Bon River just minutes from Hoi An's Japanese Covered Bridge and glowing silk lantern alleys, this handcrafted villa blends central Vietnamese timber architecture with tranquil water views.</p>
+        </div>
+        <div class="kr-bcard kr-dstag" style="transition-delay:210ms">
+          <div class="kr-bprice"><b id="dPrice"></b> <span>/night</span></div>
+          <div class="kr-bdates">
+            <div><small>Check In</small><strong id="dIn">Dec 22, 2026</strong></div>
+            <div><small>Check Out</small><strong id="dOut">Dec 27, 2026</strong></div>
+          </div>
+          <div class="kr-bguests"><span>Guests</span><div class="kr-step"><button type="button" class="kr-sbtn" id="dGMinus">−</button><span id="dGVal">2</span><button type="button" class="kr-sbtn" id="dGPlus">+</button></div></div>
+          <button type="button" class="kr-book-btn" id="bookBtn">Book Now</button>
+        </div>
+        <div class="kr-rate-row kr-dstag" style="transition-delay:280ms">
+          <div><div style="font-size:18px;font-weight:700">4.8 <span style="font-size:12.5px;font-weight:400;color:var(--light-muted)">(128 reviews)</span></div><div class="kr-rstars" id="rStars"></div></div>
+          <div class="kr-avs" id="dAvs"></div>
+          <button type="button" class="kr-rpill" onclick="this.classList.toggle('is-on')">Rate Now</button>
+        </div>
+        <div class="kr-dstag" style="transition-delay:350ms">
+          <h3 style="margin:0;font-family:'Gilda Display',serif;font-weight:400;font-size:20px">Amenities</h3>
+          <div class="kr-am-grid">
+            <div class="kr-am"><svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>Wi-Fi</div>
+            <div class="kr-am"><svg viewBox="0 0 24 24"><path d="M8 22h8M12 15v7M6 3h12l-3.5 8.5a3 3 0 0 1-5 0L6 3z"/></svg>Personal Bar</div>
+            <div class="kr-am"><svg viewBox="0 0 24 24"><path d="M2 18c2 0 3-1.5 5-1.5s3 1.5 5 1.5 3-1.5 5-1.5 3 1.5 5 1.5M4 13l8-8 8 8M12 5v11"/></svg>Private Pier</div>
+            <div class="kr-am"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M8.5 12.5L7 21l5-2.5L17 21l-1.5-8.5"/></svg>Superhost</div>
+            <div class="kr-am"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><polygon points="10 8.5 15 11 10 13.5 10 8.5"/><line x1="8" y1="21" x2="16" y2="21"/></svg>Own Cinema</div>
+            <div class="kr-am"><svg viewBox="0 0 24 24"><path d="M3 17h18M5 17a7 7 0 0 1 14 0M12 7v3M10 7h4"/></svg>Room Service</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <section class="kr-sim kr-dstag" style="transition-delay:420ms">
+      <h3 class="kr-serif">Similar Places to Stay</h3>
+      <div class="kr-grid" id="simGrid"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const CLOUD="https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005635_6590354a-216c-40a2-9f84-93abe97dc7b1.png&w=2400&q=85";
+const SLIDES=[
+  {photo:"/vietnam/hero-1.webp",pos:"center 58%",lines:[["WELCOME","TO","VIETNAM"]],two:false,thumb:2,ch:"Discover Vietnam",cp:"Discover Vietnam's best places to stay and visit. Find timeless coastal bays and heritage sanctuaries for you and your family"},
+  {photo:"/vietnam/hero-2.webp",pos:"center 55%",lines:[["FIND","PLACE","TO","STAY"]],two:false,thumb:1,ch:"Places to stay",cp:"Riverside heritage villas in Hoi An, sky-high coastal suites in Da Nang and serene island retreats picked for you"},
+  {photo:"/vietnam/hero-3.webp",pos:"center 45%",lines:[["EXPLORE"],["VIETNAM"]],two:true,thumb:0,ch:"Places to go",cp:"Explore through the clouds of Ba Na Hills, emerald limestone valleys and Vietnam's most unforgettable journeys"}
+];
+const THUMBS=[
+  {slide:2,url:"/vietnam/thumb-1.webp"},
+  {slide:1,url:"/vietnam/thumb-2.webp"},
+  {slide:0,url:"/vietnam/thumb-3.webp"}
+];
+const mk=(u)=>({p7:`https://images.higgs.ai/?default=1&output=webp&url=${u}&w=700&q=85`,p14:`https://images.higgs.ai/?default=1&output=webp&url=${u}&w=1400&q=85`});
+const STAYS=[
+  {id:1,name:"Thu Bon Heritage Villa",area:"Ancient Town, Hoi An",price:"$280",about:"Nestled along the quiet banks of the Thu Bon River just minutes from Hoi An's Japanese Covered Bridge and glowing silk lantern alleys, this handcrafted villa blends central Vietnamese timber architecture with tranquil water views.",...mk("https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005347_d7535a9a-29c3-4714-9c2a-4b8934ed1df2.png")},
+  {id:2,name:"Kim Long Garden House",area:"Perfume River, Hue",price:"$220",about:"Set beside the poetic Perfume River near the Imperial Citadel of Hue and Thien Mu Pagoda, this traditional timber garden sanctuary is framed by lotus ponds and frangipani courtyards.",...mk("https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005405_6867b7fa-e6ec-4c5c-a810-aea29a94cce4.png")},
+  {id:3,name:"Son Tra Sky Residence",area:"My Khe Beach, Da Nang",price:"$165",about:"Perched above the golden curve of My Khe Beach with sweeping views toward Son Tra Peninsula and the Dragon Bridge, this sunlit coastal residence brings effortless modern comfort to central Vietnam.",...mk("https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005408_78f07613-5823-4ef1-94a9-cbf8977e5c38.png")},
+  {id:4,name:"Saigon Velvet Night Suite",area:"District 1, Ho Chi Minh City",price:"$135",about:"High above the historic boulevards of District 1 overlooking the Saigon River bend, this intimate suite pairs warm Indochine textures with floor-to-ceiling skyline panoramas.",...mk("https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005408_816e6775-3733-4270-8e1f-bbf270fe3fff.png")},
+  {id:5,name:"An Bang Lantern Deck House",area:"Cam An Coast, Hoi An",price:"$95",about:"Tucked between Tra Que herb village and the gentle surf of An Bang Beach, this breezy timber deck house glows with warm woven lanterns every evening.",...mk("https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005408_bf9bfa74-cb9c-4055-a632-b725670fdc9d.png")},
+  {id:6,name:"Bai Kem Cliff Pool Cabana",area:"South Island, Phu Quoc",price:"$190",about:"Overlooking the turquoise coves of southern Phu Quoc Island, this private infinity-pool cabana is designed for unhurried sunset living.",...mk("https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005413_84e12590-d5b2-4676-9600-c31c6cd0b0f4.png")},
+  {id:7,name:"Tuan Chau Bay Residence",area:"Ha Long Bay, Quang Ninh",price:"$310",about:"Facing the emerald waters and towering limestone karsts of UNESCO-listed Ha Long Bay, this waterfront residence offers private pier access for wooden junk cruises and kayaking.",...mk("https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005414_da006178-018e-4ed8-b340-f6a70f18f1bc.png")},
+  {id:8,name:"Cam Ranh Palm Court Resort",area:"Bai Dai, Khanh Hoa",price:"$260",about:"Surrounded by swaying coconut palms along the powdery sands of Bai Dai on Cam Ranh Bay, this sanctuary combines sunlit lagoon pools and island excursions.",...mk("https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005417_3c7632ad-341c-4e40-b370-db3c3aaf479e.png")}
+];
+const INTS=[
+  "https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005420_531ca3bc-da2a-48a8-9506-30b46f6725a5.png&w=500&q=85",
+  "https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005422_3d48e291-6d44-46fa-a18e-ab2f7c791839.png&w=500&q=85",
+  "https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005426_0b8053b2-b0af-4629-85b1-5800d8f100d0.png&w=500&q=85"
+];
+const AVS=[
+  "https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005635_2bc44540-0fec-4b94-9f47-722c00c851dd.png&w=120&q=85",
+  "https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005635_fee8e948-a5dc-4e86-9ecc-dc8dbce6b660.png&w=120&q=85",
+  "https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261115_005635_ce259660-2765-42ee-a5b0-3afee70b11aa.png&w=120&q=85"
+];
+
+const cursor=document.getElementById("cursor");
+if(location.search.includes("rec"))cursor.classList.add("is-rec");
+let px=0,py=0,tx=0,ty=0;
+addEventListener("pointermove",e=>{
+  cursor.style.transform=`translate3d(${e.clientX}px,${e.clientY}px,0)`;
+  cursor.classList.toggle("is-hover",!!e.target.closest("a,button,.kr-card,.kr-thumb,.kr-field,.kr-dthumb"));
+  tx=(e.clientX/innerWidth-.5)*2;ty=(e.clientY/innerHeight-.5)*2;
+},{passive:true});
+addEventListener("pointerdown",()=>cursor.classList.add("is-down"));
+addEventListener("pointerup",()=>cursor.classList.remove("is-down"));
+
+document.querySelectorAll(".kr-cloud-layer,#cloudTop div").forEach(el=>el.style.backgroundImage=`url("${CLOUD}")`);
+
+const stack=document.getElementById("slideStack");
+const slideEls=[],photoEls=[];
+SLIDES.forEach((s,i)=>{
+  const d=document.createElement("div");d.className="kr-slide"+(i===0?" is-base":"");
+  const ph=document.createElement("div");ph.className="kr-slide-photo";ph.style.backgroundImage=`url("${s.photo}")`;ph.style.backgroundPosition=s.pos;
+  const ti=document.createElement("div");ti.className="kr-slide-tint";
+  const h=document.createElement(i===0?"h1":"p");h.className="kr-slide-title"+(s.two?" is-two":"");
+  let wc=0;
+  s.lines.forEach(ln=>{
+    const sp=document.createElement("span");sp.className="kr-line";
+    ln.forEach(w=>{
+      const m=document.createElement("span");m.className="kr-wmask";
+      const ws=document.createElement("span");ws.className="kr-word";ws.style.transitionDelay=`${wc*90}ms`;ws.textContent=w;
+      wc++;m.appendChild(ws);sp.appendChild(m);
+    });
+    h.appendChild(sp);
+  });
+  d.append(ph,ti,h);stack.appendChild(d);slideEls.push(d);photoEls.push(ph);
+});
+const mist=document.createElement("div");mist.className="kr-mist";stack.appendChild(mist);
+
+const thumbsHost=document.getElementById("thumbsHost");
+const thumbEls=THUMBS.map((t,i)=>{
+  const b=document.createElement("button");b.type="button";b.className="kr-thumb";b.style.backgroundImage=`url("${t.url}")`;
+  b.style.transitionDelay=`${350+i*140}ms`;
+  b.onclick=()=>{goSlide(t.slide);resetTimer();};
+  thumbsHost.appendChild(b);return b;
+});
+
+let curSlide=0,wiping=false,wipeObj=null,liveStart=performance.now(),detailOpen=false;
+const conn=document.getElementById("conn"),cap=document.getElementById("cap"),capBar=document.getElementById("capBar");
+
+function layoutRail(){
+  const vw=innerWidth,vh=Math.max(innerHeight,680);
+  const act=Math.min(190,Math.max(96,vw*.113)),inact=Math.min(92,Math.max(46,vw*.054)),gap=Math.max(8,vw*.009);
+  const cx=Math.min(vw-act*.5-10,vw*.855);
+  let y=74+vh*.085,actCy=y,actLeft=cx-act/2;
+  const lit=SLIDES[curSlide].thumb;
+  thumbEls.forEach((b,i)=>{
+    const on=i===lit,sz=on?act:inact,l=cx-sz/2;
+    b.classList.toggle("is-active",on);
+    b.style.width=b.style.height=`${sz}px`;b.style.left=`${l}px`;b.style.top=`${y}px`;
+    if(on){actCy=y+sz/2;actLeft=l;}
+    y+=sz+gap;
+  });
+  const dIn=act+2*(vw*.05),dOut=act+2*(vw*.108);
+  const rIn=document.getElementById("ringIn"),rOut=document.getElementById("ringOut");
+  rIn.style.width=rIn.style.height=`${dIn}px`;rIn.style.left=`${cx-dIn/2}px`;rIn.style.top=`${actCy-dIn/2}px`;
+  rOut.style.width=rOut.style.height=`${dOut}px`;rOut.style.left=`${cx-dOut/2}px`;rOut.style.top=`${actCy-dOut/2}px`;
+  const cw=Math.max(40,vw*.047),cl=actLeft-vw*.008-cw;
+  conn.style.width=`${cw}px`;conn.style.left=`${cl}px`;conn.style.top=`${actCy-1.5}px`;
+  cap.style.top=`${actCy}px`;cap.style.right=`${vw-cl+18}px`;
+  capBar.style.height=`${Math.max(84,vw*.065)}px`;
+}
+layoutRail();
+addEventListener("resize",layoutRail);
+
+let capTimer=null,autoTimer=null;
+function goSlide(next){
+  if(wiping||next===curSlide)return;
+  const from=curSlide;curSlide=next;wiping=true;
+  layoutRail();
+  conn.classList.remove("is-shown");cap.classList.remove("is-shown");
+  clearTimeout(capTimer);
+  capTimer=setTimeout(()=>{
+    document.getElementById("capH").textContent=SLIDES[next].ch;
+    document.getElementById("capP").textContent=SLIDES[next].cp;
+    conn.classList.add("is-shown");cap.classList.add("is-shown");
+  },650);
+  slideEls.forEach((el,i)=>{if(i!==from&&i!==next)el.classList.remove("is-base","is-incoming");});
+  slideEls[from].className="kr-slide is-base";slideEls[from].style.webkitMaskImage=slideEls[from].style.maskImage="none";
+  slideEls[next].className="kr-slide is-incoming";
+  wipeObj={from,to:next,t0:performance.now()};
+}
+function resetTimer(){
+  clearInterval(autoTimer);
+  autoTimer=setInterval(()=>{if(!detailOpen&&!wiping)goSlide((curSlide+1)%3);},5200);
+}
+resetTimer();
+document.getElementById("whereLink").onclick=e=>{e.preventDefault();scrollTo({top:0,behavior:"smooth"});goSlide(2);resetTimer();};
+
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+function loop(now){
+  requestAnimationFrame(loop);
+  px+=(tx-px)*.06;py+=(ty-py)*.06;
+  if(wiping&&wipeObj){
+    const raw=Math.min(1,(now-wipeObj.t0)/1250),p=ease(raw);
+    const op=Math.max(0,p*135-35),tr=p*135,mid=(op+tr)*.5;
+    const m=`linear-gradient(to left,rgba(0,0,0,1) 0%,rgba(0,0,0,1) ${op.toFixed(2)}%,rgba(0,0,0,.6) ${mid.toFixed(2)}%,rgba(0,0,0,0) ${tr.toFixed(2)}%,rgba(0,0,0,0) 100%)`;
+    slideEls[wipeObj.to].style.webkitMaskImage=slideEls[wipeObj.to].style.maskImage=m;
+    photoEls[wipeObj.to].style.transform=`translate3d(${((1-p)*2).toFixed(3)}%,0,0) scale(${(1.12-.08*p).toFixed(4)})`;
+    photoEls[wipeObj.from].style.transform=`translate3d(${(-2*p).toFixed(3)}%,0,0) scale(${(1.04+.05*p).toFixed(4)})`;
+    mist.style.left=`${(100-(p*135-17.5)-17).toFixed(2)}vw`;
+    mist.style.opacity=(Math.sin(Math.PI*raw)*.95).toFixed(3);
+    if(raw>=1){
+      slideEls[wipeObj.from].className="kr-slide";
+      slideEls[wipeObj.to].className="kr-slide is-base";
+      slideEls[wipeObj.to].style.webkitMaskImage=slideEls[wipeObj.to].style.maskImage="none";
+      mist.style.opacity="0";liveStart=now;wiping=false;wipeObj=null;
+    }
+  }else{
+    const sc=1.04+Math.min(12,(now-liveStart)/1000)*.0035;
+    photoEls[curSlide].style.transform=`translate3d(${(px*.6).toFixed(3)}%,${(py*.5).toFixed(3)}%,0) scale(${sc.toFixed(4)})`;
+  }
+}
+requestAnimationFrame(loop);
+
+setTimeout(()=>{document.body.classList.add("is-ready");thumbEls.forEach(b=>b.style.transitionDelay="0ms");},250);
+setTimeout(()=>{conn.classList.add("is-shown");cap.classList.add("is-shown");},900);
+
+addEventListener("scroll",()=>{
+  const sy=scrollY,vh=Math.max(innerHeight,680);
+  document.getElementById("nav").classList.toggle("is-solid",sy>vh*.3||detailOpen);
+  stack.style.transform=`translate3d(0,${(sy*.42).toFixed(1)}px,0)`;
+  document.getElementById("cloudBank").style.transform=`translate3d(0,${(-sy*.38).toFixed(1)}px,0) scale(${(1+.35*sy/vh).toFixed(4)})`;
+  const ct=document.getElementById("cloudTop");
+  ct.style.opacity=Math.min(1,sy/(.45*vh)).toFixed(3);ct.style.transform=`translate3d(0,${(-sy*.18).toFixed(1)}px,0)`;
+  const rl=document.getElementById("rail");
+  rl.style.transform=`translate3d(0,${(sy*.2).toFixed(1)}px,0)`;rl.style.opacity=Math.max(0,1-sy/(.5*vh)).toFixed(3);
+},{passive:true});
+
+/* Calendar & Guests */
+const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const SM=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+let cy=2026,cm=11,cIn=null,cOut=null,adults=2,kids=0,gTouched=false;
+const calPop=document.getElementById("calPop"),guestPop=document.getElementById("guestPop");
+function setRaised(f){document.querySelectorAll(".kr-field").forEach(b=>b.classList.toggle("is-raised",b.dataset.f===f));}
+function renderCal(){
+  document.getElementById("calTitle").textContent=`${MONTHS[cm]} ${cy}`;
+  const g=document.getElementById("calGrid");g.innerHTML="";
+  const off=(new Date(cy,cm,1).getDay()+6)%7,days=new Date(cy,cm+1,0).getDate();
+  for(let i=0;i<off;i++)g.appendChild(document.createElement("span"));
+  for(let d=1;d<=days;d++){
+    const dt=new Date(cy,cm,d),b=document.createElement("button");b.type="button";b.className="kr-cal-d";b.textContent=d;
+    const isS=cIn&&dt.getTime()===cIn.getTime(),isE=cOut&&dt.getTime()===cOut.getTime();
+    if(isS||isE)b.classList.add("is-edge");
+    else if(cIn&&cOut&&dt>cIn&&dt<cOut)b.classList.add("is-mid");
+    if(cIn&&!cOut&&dt<cIn)b.disabled=true;
+    b.onclick=()=>{
+      if(!cIn||(cIn&&cOut)){cIn=dt;cOut=null;setRaised("out");}
+      else if(dt>cIn){cOut=dt;calPop.classList.remove("is-open");guestPop.classList.add("is-open");setRaised("guests");gTouched=true;syncGuests();}
+      syncDates();renderCal();
+    };
+    g.appendChild(b);
+  }
+}
+function syncDates(){
+  const iEl=document.getElementById("inSub"),oEl=document.getElementById("outSub");
+  iEl.textContent=cIn?`${SM[cIn.getMonth()]} ${cIn.getDate()}`:"Add date";iEl.classList.toggle("has-val",!!cIn);
+  oEl.textContent=cOut?`${SM[cOut.getMonth()]} ${cOut.getDate()}`:"Add date";oEl.classList.toggle("has-val",!!cOut);
+  document.getElementById("dIn").textContent=cIn?`${SM[cIn.getMonth()]} ${cIn.getDate()}, ${cIn.getFullYear()}`:"Dec 22, 2026";
+  document.getElementById("dOut").textContent=cOut?`${SM[cOut.getMonth()]} ${cOut.getDate()}, ${cOut.getFullYear()}`:"Dec 27, 2026";
+}
+function syncGuests(){
+  const tot=adults+kids;
+  document.getElementById("adVal").textContent=adults;document.getElementById("chVal").textContent=kids;
+  document.getElementById("dGVal").textContent=tot;
+  const gs=document.getElementById("guestSub");
+  gs.textContent=gTouched?`${tot} ${tot===1?"guest":"guests"}`:"Add guests";gs.classList.toggle("has-val",gTouched);
+}
+renderCal();
+document.querySelectorAll(".kr-field").forEach(b=>b.onclick=()=>{
+  const f=b.dataset.f;setRaised(f);
+  if(f==="in"||f==="out"){calPop.classList.add("is-open");guestPop.classList.remove("is-open");}
+  else if(f==="guests"){guestPop.classList.toggle("is-open");calPop.classList.remove("is-open");}
+  else{calPop.classList.remove("is-open");guestPop.classList.remove("is-open");document.getElementById("stays").scrollIntoView({behavior:"smooth"});}
+});
+document.getElementById("navVisBtn").onclick=e=>{e.stopPropagation();setRaised("guests");guestPop.classList.toggle("is-open");};
+document.getElementById("prevM").onclick=()=>{if(--cm<0){cm=11;cy--;}renderCal();};
+document.getElementById("nextM").onclick=()=>{if(++cm>11){cm=0;cy++;}renderCal();};
+document.getElementById("adMinus").onclick=()=>{adults=Math.max(1,adults-1);gTouched=true;syncGuests();};
+document.getElementById("adPlus").onclick=()=>{adults=Math.min(12,adults+1);gTouched=true;syncGuests();};
+document.getElementById("chMinus").onclick=()=>{kids=Math.max(0,kids-1);gTouched=true;syncGuests();};
+document.getElementById("chPlus").onclick=()=>{kids=Math.min(8,kids+1);gTouched=true;syncGuests();};
+document.getElementById("dGMinus").onclick=()=>{if(kids>0)kids--;else adults=Math.max(1,adults-1);gTouched=true;syncGuests();};
+document.getElementById("dGPlus").onclick=()=>{adults++;gTouched=true;syncGuests();};
+document.getElementById("sendBtn").onclick=()=>{calPop.classList.remove("is-open");guestPop.classList.remove("is-open");document.getElementById("stays").scrollIntoView({behavior:"smooth"});};
+document.addEventListener("mousedown",e=>{if(!document.getElementById("searchWrap").contains(e.target)&&e.target.id!=="navVisBtn"){calPop.classList.remove("is-open");guestPop.classList.remove("is-open");}});
+
+/* Cards & Detail Flight */
+const liked=new Set();
+const starsSvg=Array(5).fill('<svg viewBox="0 0 24 24"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>').join("");
+document.getElementById("rStars").innerHTML=starsSvg;
+document.getElementById("dHostAv").src=AVS[0];
+AVS.forEach(u=>{const im=document.createElement("img");im.src=u;im.alt="Reviewer";document.getElementById("dAvs").appendChild(im);});
+INTS.forEach((u,i)=>{
+  const b=document.createElement("button");b.type="button";b.className="kr-dthumb";
+  b.innerHTML=`<img src="${u}" alt="Interior">${i===2?'<span class="kr-dmore">+9</span>':''}`;
+  b.onclick=()=>{document.getElementById("dImg1400").src=u;};
+  document.getElementById("dThumbs").appendChild(b);
+});
+
+function buildCard(s,i,vis){
+  const el=document.createElement("article");el.className="kr-card"+(vis?" is-vis":"");
+  if(!vis)el.style.transitionDelay=`${(i%4)*90}ms`;
+  el.innerHTML=`
+    <img class="kr-card-img" src="${s.p7}" alt="${s.name}">
+    <div class="kr-card-grad"></div>
+    <div class="kr-ppill">${s.price}<span>/night</span></div>
+    <button type="button" class="kr-heart${liked.has(s.id)?" is-liked":""}"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
+    <div class="kr-cmeta">
+      <h3 class="kr-cname">${s.name}</h3>
+      <div class="kr-cloc"><svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>${s.area}</span></div>
+      <div class="kr-cstars">${starsSvg}<span>4,8</span></div>
+    </div>`;
+  const hb=el.querySelector(".kr-heart");
+  hb.onclick=ev=>{
+    ev.stopPropagation();
+    liked.has(s.id)?liked.delete(s.id):liked.add(s.id);
+    hb.classList.toggle("is-liked",liked.has(s.id));
+    hb.classList.remove("is-pop");void hb.offsetWidth;hb.classList.add("is-pop");
+  };
+  el.onclick=()=>openDetail(s,el.querySelector(".kr-card-img"));
+  return el;
+}
+const cg=document.getElementById("cardsGrid");
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("is-vis");io.unobserve(e.target);}}),{threshold:.12});
+STAYS.forEach((s,i)=>{const c=buildCard(s,i,false);cg.appendChild(c);io.observe(c);});
+
+const detail=document.getElementById("detail"),flight=document.getElementById("flight"),dMain=document.getElementById("dMain");
+function openDetail(s,imgEl){
+  const from=imgEl.getBoundingClientRect();
+  detailOpen=true;detail.scrollTop=0;
+  document.getElementById("nav").classList.add("is-solid");
+  document.getElementById("crumbName").textContent=`${s.name}, ${s.area}`;
+  document.getElementById("dTitle").textContent=s.name;
+  document.getElementById("dAboutH").textContent=`About ${s.name}`;
+  document.getElementById("dAboutP").textContent=s.about;
+  document.getElementById("dPrice").textContent=s.price;
+  document.getElementById("dImg700").src=s.p7;
+  document.getElementById("dImg1400").src=s.p14;
+  const bb=document.getElementById("bookBtn");bb.classList.remove("is-booked");bb.textContent="Book Now";
+  const sg=document.getElementById("simGrid");sg.innerHTML="";
+  STAYS.filter(x=>x.id!==s.id).slice(0,4).forEach((x,i)=>sg.appendChild(buildCard(x,i,true)));
+  detail.classList.remove("is-in");dMain.classList.add("is-wait");detail.classList.add("is-open");
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    const to=dMain.getBoundingClientRect();
+    flight.src=s.p7;flight.style.display="block";
+    const t0=performance.now();let inFired=false;
+    function fStep(now){
+      const el=now-t0,r=Math.min(1,el/900),p=ease(r);
+      if(!inFired&&el>=250){inFired=true;detail.classList.add("is-in");}
+      flight.style.left=`${(from.left+(to.left-from.left)*p).toFixed(2)}px`;
+      flight.style.top=`${(from.top+(to.top-from.top)*p).toFixed(2)}px`;
+      flight.style.width=`${(from.width+(to.width-from.width)*p).toFixed(2)}px`;
+      flight.style.height=`${(from.height+(to.height-from.height)*p).toFixed(2)}px`;
+      flight.style.borderRadius=`${(12-2*p).toFixed(2)}px`;
+      if(r<1)requestAnimationFrame(fStep);
+      else{dMain.classList.remove("is-wait");flight.style.display="none";detail.classList.add("is-in");}
+    }
+    requestAnimationFrame(fStep);
+  }));
+}
+function closeDetail(){
+  detailOpen=false;detail.classList.remove("is-open","is-in");flight.style.display="none";
+  document.getElementById("nav").classList.toggle("is-solid",scrollY>Math.max(innerHeight,680)*.3);
+}
+document.getElementById("logoBtn").onclick=()=>{if(detailOpen)closeDetail();else scrollTo({top:0,behavior:"smooth"});};
+document.getElementById("homeCrumb").onclick=closeDetail;
+document.getElementById("bookBtn").onclick=function(){this.classList.add("is-booked");this.textContent="Booked ✓";};
+const osMenu=document.getElementById("osMenu");
+document.getElementById("userPill").onclick=e=>{e.stopPropagation();osMenu.classList.toggle("is-open");};
+document.getElementById("globeBtn").onclick=e=>{e.stopPropagation();osMenu.classList.toggle("is-open");};
+document.addEventListener("mousedown",e=>{if(!document.getElementById("navRight").contains(e.target))osMenu.classList.remove("is-open");});
+try{const raw=localStorage.getItem("agos.session");if(!raw||!JSON.parse(raw).token)document.getElementById("enterOsBtn").href="/login";}catch(e){}
+</script>
+</body>
+</html>
+

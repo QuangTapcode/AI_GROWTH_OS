@@ -1360,7 +1360,7 @@ export async function publishTikTokVideoNow(input: {
     throw new AppError(
       409,
       "TIKTOK_ACCOUNT_NOT_CONNECTED",
-      "Chưa kết nối tài khoản TikTok (OAuth hoặc TikTok Studio trình duyệt). Hãy kết nối trước khi đăng ngay.",
+      "Chưa kết nối tài khoản TikTok (OAuth hoặc TikTok Studio trình duyệt). Hãy kết nối trước khi đăng.",
     );
   }
 
@@ -1390,30 +1390,19 @@ export async function publishTikTokVideoNow(input: {
     if (!existing) {
       throw new AppError(404, "TIKTOK_VIDEO_NOT_FOUND", "Không tìm thấy video TikTok trong workspace này.");
     }
+    if (existing.status === "published") {
+      throw new AppError(409, "TIKTOK_ALREADY_PUBLISHED", "Video này đã được đăng lên TikTok trước đó.");
+    }
     if (existing.status === "publishing") {
       throw new AppError(409, "VIDEO_ALREADY_PUBLISHING", "Video này đang trong quá trình đăng lên TikTok.");
-    }
-
-    let resolvedExistingFile = existing.file_path;
-    if (!attachedFilePath && existing.video_source_type === "file_upload" && existing.file_path) {
-      resolvedExistingFile = resolveExistingTikTokVideoPath(existing.file_path, input.workspaceId);
-      if (!resolvedExistingFile && !existing.media_url) {
-        throw new AppError(
-          422,
-          "TIKTOK_MEDIA_FILE_MISSING",
-          "Không tìm thấy file video .mp4 trên đĩa để đăng lại. Vui lòng chọn file từ kho hoặc tải lên lại.",
-        );
-      }
-    } else if (!attachedFilePath && existing.video_source_type === "url" && !existing.media_url) {
-      throw new AppError(422, "MEDIA_URL_REQUIRED", "Video không có URL hoặc file hợp lệ.");
     }
 
     const nextPrivacy = input.privacyLevel
       ? validatePrivacyLevel(input.privacyLevel)
       : validatePrivacyLevel(existing.privacy_level || connection.sandbox_privacy_default);
-    const finalFilePath = attachedFilePath ?? resolvedExistingFile;
+    const resolvedStoredPath = resolveExistingTikTokVideoPath(existing.file_path, input.workspaceId);
+    const finalFilePath = attachedFilePath ?? resolvedStoredPath ?? existing.file_path;
     const finalFileSize = attachedFileSize ?? existing.file_size_bytes;
-    const nowIso = new Date().toISOString();
 
     const channelRes = await client.query<{ id: string }>(
       `SELECT id FROM channels WHERE workspace_id = $1 AND platform_name = 'tiktok' ORDER BY created_at ASC LIMIT 1`,
@@ -1503,20 +1492,26 @@ export async function publishTikTokVideoNow(input: {
 
     let jobId = existing.publishing_job_id;
     if (jobId) {
-      const jobUpd = await client.query(
+      const updatedJob = await client.query<{ id: string; artifact_id: string | null; approval_id: string | null; channel_id: string }>(
         `UPDATE publishing_jobs
-         SET status = 'scheduled',
-             scheduled_for = $3,
-             published_at = NULL,
-             external_post_id = NULL,
-             error_message = NULL,
-             mode = 'live',
-             media_path = COALESCE($4, media_path),
-             media_url = COALESCE($5, media_url)
-         WHERE id = $1 AND workspace_id = $2`,
-        [jobId, input.workspaceId, nowIso, finalFilePath, existing.media_url],
+            SET status = 'scheduled',
+                scheduled_for = NOW(),
+                published_at = NULL,
+                external_post_id = NULL,
+                error_message = NULL,
+                mode = 'live',
+                media_path = COALESCE($3, media_path),
+                media_url = COALESCE($4, media_url)
+          WHERE id = $1 AND workspace_id = $2
+          RETURNING id, artifact_id, approval_id, channel_id`,
+        [jobId, input.workspaceId, finalFilePath, existing.media_url],
       );
-      if ((jobUpd.rowCount ?? 0) === 0) {
+      const jobRow = updatedJob.rows?.[0];
+      if (jobRow) {
+        artifactId = jobRow.artifact_id ?? artifactId;
+        approvalId = jobRow.approval_id ?? approvalId;
+        channelId = jobRow.channel_id ?? channelId;
+      } else if (updatedJob.rowCount === 0) {
         jobId = null;
       }
     }
@@ -1540,17 +1535,15 @@ export async function publishTikTokVideoNow(input: {
         );
         contentId = cIns.rows[0].id;
       }
-
       const jobInsert = await client.query<{ id: string }>(
         `INSERT INTO publishing_jobs
            (content_id, channel_id, scheduled_for, status, workspace_id, artifact_id, approval_id,
             mode, created_by, media_url, media_path, media_type, custom_caption, tiktok_video_id)
-         VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, 'live', $7, $8, $9, 'video', $10, $11)
+         VALUES ($1, $2, NOW(), 'scheduled', $3, $4, $5, 'live', $6, $7, $8, 'video', $9, $10)
          RETURNING id`,
         [
           contentId,
           channelId,
-          nowIso,
           input.workspaceId,
           artifactId,
           approvalId,
@@ -1566,16 +1559,16 @@ export async function publishTikTokVideoNow(input: {
 
     await client.query(
       `UPDATE tiktok_videos
-       SET status = 'scheduled',
-           privacy_level = $2,
-           file_path = COALESCE($3, file_path),
-           file_size_bytes = COALESCE($4, file_size_bytes),
-           artifact_id = COALESCE(artifact_id, $5),
-           publishing_job_id = $6,
-           tiktok_publish_id = NULL,
-           error_message = NULL,
-           updated_at = NOW()
-       WHERE id = $1`,
+          SET status = 'scheduled',
+              privacy_level = $2,
+              file_path = COALESCE($3, file_path),
+              file_size_bytes = COALESCE($4, file_size_bytes),
+              artifact_id = COALESCE(artifact_id, $5),
+              publishing_job_id = $6,
+              tiktok_publish_id = NULL,
+              error_message = NULL,
+              updated_at = NOW()
+        WHERE id = $1`,
       [existing.id, nextPrivacy, finalFilePath, finalFileSize, artifactId, jobId],
     );
 
