@@ -41,11 +41,11 @@ export function OfficeFloorPlan({
         <button
           type="button"
           onClick={handleToggle}
-          className="flex items-center gap-2 px-3 py-2 bg-slate-950/70 hover:bg-slate-950/90 text-xs font-semibold text-slate-200 transition-colors w-full cursor-pointer"
+          className="flex items-center gap-2 px-3 py-2 bg-slate-950/70 hover:bg-slate-950/90 text-[12.5px] font-medium tracking-[-0.01em] text-slate-200 transition-colors w-full cursor-pointer"
         >
           <span>📐</span>
           <span>Sơ Đồ Mặt Bằng (Floor Plan)</span>
-          <span className="text-[10px] text-slate-400 font-mono ml-auto">
+          <span className="text-[11px] font-normal text-slate-400 tabular-nums ml-auto">
             {isOpen ? 'Ẩn [P]' : 'Hiện [P]'}
           </span>
         </button>

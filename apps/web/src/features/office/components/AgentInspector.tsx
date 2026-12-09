@@ -105,14 +105,14 @@ export function AgentInspector({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400">
+                <span className="text-[11px] font-medium tracking-[0.02em] text-blue-400">
                   {agent.num}
                 </span>
                 <span className="text-[11px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700">
                   {agent.department}
                 </span>
               </div>
-              <h3 className="font-bold text-sm text-white leading-tight mt-0.5">
+              <h3 className="font-office-display font-semibold text-[15px] tracking-[-0.015em] text-white leading-tight mt-0.5">
                 {agent.title}
               </h3>
             </div>
@@ -187,7 +187,7 @@ export function AgentInspector({
 
               {/* KPI & Core Responsibilities */}
               <div className="space-y-1.5">
-                <span className="text-[11px] font-bold tracking-wide uppercase text-slate-400">
+                <span className="text-[11.5px] font-medium text-slate-400">
                   Chỉ số KPI & Trách nhiệm chính
                 </span>
                 <div className="p-3 rounded-xl bg-blue-950/30 border border-blue-900/40 text-blue-200 font-medium">
@@ -197,7 +197,7 @@ export function AgentInspector({
 
               {/* Detailed Description */}
               <div className="space-y-1.5">
-                <span className="text-[11px] font-bold tracking-wide uppercase text-slate-400">
+                <span className="text-[11.5px] font-medium text-slate-400">
                   Mô tả nhiệm vụ tự hành
                 </span>
                 <p className="p-3 rounded-xl bg-slate-800/40 border border-slate-700/40 text-slate-300 leading-relaxed">
@@ -207,7 +207,7 @@ export function AgentInspector({
 
               {/* Active Task or Idle State */}
               <div className="space-y-1.5">
-                <span className="text-[11px] font-bold tracking-wide uppercase text-slate-400">
+                <span className="text-[11.5px] font-medium text-slate-400">
                   Tác vụ hiện tại
                 </span>
                 {agent.currentTask ? (
@@ -216,7 +216,7 @@ export function AgentInspector({
                       <span className="font-semibold text-slate-200">
                         {agent.currentTask.title}
                       </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 font-mono">
+                      <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">
                         {agent.currentTask.status}
                       </span>
                     </div>
@@ -254,13 +254,13 @@ export function AgentInspector({
           )}
 
           {activeTab === 'logs' && (
-            <div className="space-y-3 font-mono">
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-[11.5px] font-medium text-slate-400">
                 <span>Nhật ký thời gian thực</span>
                 <span className="text-blue-400">Live Agent Stream</span>
               </div>
 
-              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2 text-[11px] text-slate-300 max-h-64 overflow-y-auto">
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2 text-[11px] font-mono text-slate-300 max-h-64 overflow-y-auto">
                 <div className="text-slate-500 flex gap-2">
                   <span>[00:00:01]</span>
                   <span>Agent initialized with role &apos;{agent.role}&apos;</span>

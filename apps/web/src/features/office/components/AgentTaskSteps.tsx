@@ -47,10 +47,10 @@ export function AgentTaskSteps({
   return (
     <div className="space-y-3 py-1">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+        <span className="text-[11.5px] font-medium text-slate-400">
           Tiến trình tác vụ tự hành
         </span>
-        <span className="text-[10px] text-blue-400 font-mono">
+        <span className="text-[11px] font-medium text-blue-400 tabular-nums">
           {displaySteps.filter((s) => s.status === 'completed').length}/{displaySteps.length} Hoàn tất
         </span>
       </div>
@@ -93,7 +93,7 @@ export function AgentTaskSteps({
                 <div className="flex items-center justify-between">
                   <h5 className="font-semibold text-slate-200 text-xs">{step.title}</h5>
                   <span
-                    className={`text-[9px] px-1.5 py-0.5 rounded font-mono ${
+                    className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
                       step.status === 'completed'
                         ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/50'
                         : step.status === 'in_progress'

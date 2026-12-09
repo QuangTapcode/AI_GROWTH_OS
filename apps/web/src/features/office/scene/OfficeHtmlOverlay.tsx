@@ -262,7 +262,7 @@ export function OfficeHtmlOverlayLayer({
               }}
               onMouseEnter={() => onHoverRoom(room.id)}
               onMouseLeave={() => onHoverRoom(null)}
-              className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap transition-all shadow-lg cursor-pointer backdrop-blur-md ${
+              className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[12px] font-medium tracking-[-0.005em] leading-snug whitespace-nowrap transition-all shadow-lg cursor-pointer backdrop-blur-md ${
                 isActive
                   ? 'bg-blue-600/95 text-white border-blue-300 scale-105 ring-2 ring-blue-400/50'
                   : isHovered
@@ -273,7 +273,7 @@ export function OfficeHtmlOverlayLayer({
               <span>{room.icon}</span>
               <span>{room.name}</span>
               {room.id === 'review_room' && pendingReviewCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black animate-pulse">
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-semibold tabular-nums animate-pulse">
                   {pendingReviewCount}
                 </span>
               )}
@@ -296,7 +296,7 @@ export function OfficeHtmlOverlayLayer({
               }}
               onMouseEnter={() => onHoverAgent(agent.code)}
               onMouseLeave={() => onHoverAgent(null)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold transition-all shadow-lg backdrop-blur-md cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-semibold tracking-[-0.01em] transition-all shadow-lg backdrop-blur-md cursor-pointer ${
                 isSelected
                   ? 'bg-blue-600 text-white ring-2 ring-white ring-offset-2 ring-offset-blue-600 scale-105'
                   : isHovered

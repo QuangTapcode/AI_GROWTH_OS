@@ -8,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function OfficePage() {
-  return <OfficeClient />;
+  return (
+    <div className="office-typography">
+      <OfficeClient />
+    </div>
+  );
 }

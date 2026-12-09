@@ -154,9 +154,9 @@ export function OfficeHUD({
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
             </span>
-            <span className="font-black text-xs sm:text-sm tracking-wide text-slate-100 flex items-center gap-1.5">
+            <span className="font-office-display font-semibold text-[13px] sm:text-sm tracking-[-0.015em] text-slate-100 flex items-center gap-1.5">
               <span>AI GROWTH OS</span>
-              <span className="text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded bg-blue-600/35 text-blue-300 border border-blue-500/40 font-mono">
+              <span className="text-[10px] font-medium tracking-[0.04em] px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700/80">
                 3D OFFICE 2026
               </span>
             </span>
@@ -179,7 +179,7 @@ export function OfficeHUD({
 
               {showWsMenu && (
                 <div className="absolute left-0 top-10 w-60 bg-slate-900 border border-slate-700 rounded-2xl p-2 shadow-2xl z-50 space-y-1">
-                  <div className="px-2 py-1 text-[10px] font-bold uppercase text-slate-400">
+                  <div className="px-2 py-1 text-[11px] font-medium text-slate-400">
                     Workspaces ({workspaces.length})
                   </div>
                   {workspaces.map((ws) => (
@@ -240,7 +240,7 @@ export function OfficeHUD({
                   isAutopilotOn ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
                 }`}
               />
-              <span className="font-mono text-[11px]">
+              <span className="text-[11px] font-medium tracking-[0.02em]">
                 {isAutopilotOn ? 'AUTOPILOT ON' : 'AUTOPILOT OFF'}
               </span>
             </button>
@@ -248,7 +248,7 @@ export function OfficeHUD({
 
           {/* Realtime Metrics Counters */}
           <div className="hidden 2xl:flex items-center gap-2 pl-2 border-l border-slate-700/80 text-xs text-slate-400">
-            <span className="text-slate-300">
+            <span className="text-slate-300 tabular-nums">
               <strong className="text-emerald-400">{onlineCount}/8</strong> Online
             </span>
             {runningCount > 0 && (
@@ -275,7 +275,7 @@ export function OfficeHUD({
           >
             <span>🔍</span>
             <span className="hidden md:inline text-[11px]">Tìm lệnh</span>
-            <kbd className="hidden sm:inline px-1.5 py-0.2 rounded bg-slate-900 border border-slate-700 text-[10px] text-blue-400 font-mono">
+            <kbd className="hidden sm:inline px-1.5 py-0.2 rounded bg-slate-900 border border-slate-700 text-[10px] text-blue-400 font-mono font-normal">
               Ctrl+K
             </kbd>
           </button>
@@ -470,7 +470,7 @@ export function OfficeHUD({
 
           {viewMode === '3d' && typeof fps === 'number' && (
             <span
-              className="hidden 2xl:inline-flex items-center px-2 py-1 rounded-xl bg-slate-800/80 border border-slate-700 text-[10px] font-mono text-emerald-300"
+              className="hidden 2xl:inline-flex items-center px-2 py-1 rounded-xl bg-slate-800/80 border border-slate-700 text-[11px] font-medium tabular-nums text-emerald-300/90"
               title="Tốc độ khung hình WebGL thực tế"
             >
               {fps} FPS
@@ -544,7 +544,7 @@ export function OfficeHUD({
           <button
             type="button"
             onClick={toggleLanguage}
-            className="px-2 py-1 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-[10px] font-mono uppercase text-slate-300 cursor-pointer"
+            className="px-2 py-1 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium uppercase tracking-[0.03em] text-slate-300 cursor-pointer"
             title="Chuyển ngôn ngữ VI / EN"
           >
             {language}
@@ -568,43 +568,43 @@ export function OfficeHUD({
               title="Xem danh sách phím tắt điều hướng nhanh"
             >
               <span>⌨️</span>
-              <span className="hidden xl:inline text-[11px] font-mono">Phím tắt</span>
+              <span className="hidden xl:inline text-[11px] font-medium">Phím tắt</span>
             </button>
 
             {showShortcuts && (
               <div className="absolute top-10 right-0 w-64 p-3 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl text-xs space-y-2 z-50">
-                <div className="font-bold text-white border-b border-slate-800 pb-1.5 flex justify-between items-center">
+                <div className="font-semibold text-white border-b border-slate-800 pb-1.5 flex justify-between items-center">
                   <span>Phím Tắt Điều Hướng</span>
-                  <span className="text-[10px] text-blue-400 font-mono">2026 Pro</span>
+                  <span className="text-[10.5px] font-medium text-blue-400">2026 Pro</span>
                 </div>
                 <div className="space-y-1 text-slate-300 text-[11px]">
                   <div className="flex justify-between">
                     <span>Chọn Agent 1 - 8:</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono">1 - 8</kbd>
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono font-normal">1 - 8</kbd>
                   </div>
                   <div className="flex justify-between">
                     <span>Command Palette:</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono">Ctrl + K</kbd>
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono font-normal">Ctrl + K</kbd>
                   </div>
                   <div className="flex justify-between">
                     <span>Mặt bằng / Phối cảnh:</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono">F</kbd>
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono font-normal">F</kbd>
                   </div>
                   <div className="flex justify-between">
                     <span>Mini-Map Floor Plan:</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono">P</kbd>
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono font-normal">P</kbd>
                   </div>
                   <div className="flex justify-between">
                     <span>Nhật ký sự kiện:</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono">T</kbd>
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono font-normal">T</kbd>
                   </div>
                   <div className="flex justify-between">
                     <span>Chuyển 3D / 2D:</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono">V</kbd>
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono font-normal">V</kbd>
                   </div>
                   <div className="flex justify-between">
                     <span>Đóng &amp; Về HQ:</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono">Esc / 0</kbd>
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono font-normal">Esc / 0</kbd>
                   </div>
                 </div>
                 {onOpenHelp && (
@@ -716,7 +716,7 @@ export function OfficeHUD({
             <button
               type="button"
               onClick={() => setStripMode('agents')}
-              className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+              className={`px-2 py-1 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-colors ${
                 stripMode === 'agents' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -725,7 +725,7 @@ export function OfficeHUD({
             <button
               type="button"
               onClick={() => setStripMode('rooms')}
-              className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+              className={`px-2 py-1 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-colors ${
                 stripMode === 'rooms' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -755,7 +755,7 @@ export function OfficeHUD({
                   }`}
                 >
                   <span className="text-sm">{agent.icon}</span>
-                  <span className="hidden sm:inline font-mono opacity-80">{idx + 1}:</span>
+                  <span className="hidden sm:inline tabular-nums text-slate-400 font-normal">{idx + 1}:</span>
                   <span>{agent.name}</span>
                   <span className={`w-2 h-2 rounded-full ${statusDotColor}`} />
                 </button>

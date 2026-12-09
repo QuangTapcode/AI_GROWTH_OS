@@ -33,7 +33,7 @@ export function Office2DFallback({
               </span>
               <span className="text-xs text-slate-500">Accessible / Low-Motion Mode</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-bold text-white mt-1.5">
+            <h2 className="font-office-display text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-white mt-1.5">
               Trụ Sở AI Growth OS — 14 Phòng Ban &amp; 8 AI Agents
             </h2>
           </div>
@@ -45,7 +45,7 @@ export function Office2DFallback({
         {/* 14 Department Rooms Grid */}
         {onSelectRoom && (
           <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            <h3 className="text-xs font-medium text-slate-400">
               14 Khu Vực &amp; Phòng Ban Nghiệp Vụ
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -78,7 +78,7 @@ export function Office2DFallback({
 
         {/* 8-Agent Spatial Grid */}
         <div className="space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          <h3 className="text-xs font-medium text-slate-400">
             Đội Ngũ 8 AI Agent Tự Hành 24/7
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -120,10 +120,10 @@ export function Office2DFallback({
                   </div>
 
                   <div className="space-y-1">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500">
+                    <span className="text-[11px] font-medium text-slate-500">
                       {agent.num} · {agent.department}
                     </span>
-                    <h3 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors">
+                    <h3 className="font-office-display font-semibold text-sm tracking-[-0.01em] text-white group-hover:text-blue-400 transition-colors">
                       {agent.name}
                     </h3>
                     <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">

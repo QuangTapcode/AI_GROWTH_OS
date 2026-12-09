@@ -17,9 +17,9 @@ const gildaDisplay = Gilda_Display({
 });
 
 export const metadata: Metadata = {
-  title: "AI Growth OS — Welcome to Vietnam",
+  title: "AI Growth OS — Du lịch Việt Nam, Đặt phòng Traveloka & Nền tảng AI Tự Hành",
   description:
-    "Discover Vietnam's best places to stay and visit — from Ha Long Bay and Hoi An Ancient Town to Da Nang, Hue and Phu Quoc.",
+    "Khám phá villa, resort Việt Nam liên kết đặt phòng Traveloka miễn phí và nâng cấp gói Pro với Văn phòng 3D 8 AI Agents & TikTok Studio 24/7.",
 };
 
 export default function HomePage() {

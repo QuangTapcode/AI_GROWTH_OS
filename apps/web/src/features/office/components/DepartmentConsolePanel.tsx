@@ -78,14 +78,14 @@ export function DepartmentConsolePanel({
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 font-mono">
+                    <span className="text-[11px] font-medium text-cyan-200/90">
                       {room.nameEn}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/15 text-blue-100 font-mono">
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/15 text-blue-100 font-mono font-normal">
                       {activeRoute}
                     </span>
                   </div>
-                  <h2 className="font-bold text-sm sm:text-base text-white truncate">
+                  <h2 className="font-office-display font-semibold text-sm sm:text-base tracking-[-0.015em] text-white truncate">
                     {room.name}
                   </h2>
                 </div>
@@ -125,7 +125,7 @@ export function DepartmentConsolePanel({
             {/* Room Interactive Devices / Terminals Sub-navigation */}
             {room.devices.length > 0 && (
               <div className="px-4 sm:px-5 py-2 bg-slate-100/90 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0">
+                <span className="text-[11px] font-medium text-slate-500 mr-1 shrink-0">
                   Thiết bị phòng:
                 </span>
                 {room.devices.map((dev) => {

@@ -44,16 +44,16 @@ export function OfficeActivityTimeline({
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500" />
             </span>
-            <span className="font-bold text-xs text-white tracking-wide">
+            <span className="font-office-display font-semibold text-[12.5px] text-white tracking-[-0.01em]">
               Nhật Ký Tác Vụ & Sự Kiện Tự Hành
             </span>
-            <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700 font-mono">
+            <span className="text-[11px] font-medium px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700 tabular-nums">
               {events.length} logs
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">
+            <span className="text-[11.5px] font-medium text-slate-400 hidden sm:inline">
               {isOpen ? 'Thu gọn ▲' : 'Mở rộng ▼'}
             </span>
             <button
@@ -140,7 +140,7 @@ export function OfficeActivityTimeline({
                             <span className="font-semibold text-slate-200 text-xs">
                               {agent?.name ?? evt.agentCode}
                             </span>
-                            <span className={`text-[9px] px-1.5 py-0.2 rounded border font-mono ${badge}`}>
+                            <span className={`text-[10px] font-medium px-1.5 py-0.2 rounded border ${badge}`}>
                               {evt.type}
                             </span>
                           </div>
@@ -149,7 +149,7 @@ export function OfficeActivityTimeline({
                           </p>
                         </div>
                       </div>
-                      <span className="text-[10px] text-slate-500 font-mono whitespace-nowrap">
+                      <span className="text-[10.5px] text-slate-500 tabular-nums whitespace-nowrap">
                         {evt.timestamp}
                       </span>
                     </div>

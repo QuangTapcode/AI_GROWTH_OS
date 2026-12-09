@@ -47,10 +47,10 @@ export function OfficeActionModal({
           <div className="flex items-center gap-3">
             <span className="text-2xl">{agent.icon}</span>
             <div>
-              <span className="text-[10px] uppercase font-bold text-blue-400 tracking-wider">
+              <span className="text-[11px] font-medium text-blue-400">
                 Xác Nhận Thao Tác
               </span>
-              <h3 className="font-bold text-white text-base leading-tight mt-0.5">
+              <h3 className="font-office-display font-semibold text-white text-base tracking-[-0.015em] leading-tight mt-0.5">
                 {modalTitle}
               </h3>
             </div>

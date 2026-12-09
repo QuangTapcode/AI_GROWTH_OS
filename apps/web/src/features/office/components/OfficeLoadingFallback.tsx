@@ -15,7 +15,7 @@ export function OfficeLoadingFallback() {
       </div>
 
       <div className="mt-6 text-center space-y-2">
-        <h3 className="text-base font-bold text-white tracking-tight">
+        <h3 className="font-office-display text-base font-semibold text-white tracking-[-0.015em]">
           Khởi tạo Văn Phòng 3D Tự Hành
         </h3>
         <p className="text-xs text-slate-400 max-w-sm">

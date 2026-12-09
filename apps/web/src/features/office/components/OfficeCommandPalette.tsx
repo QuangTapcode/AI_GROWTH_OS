@@ -200,7 +200,7 @@ export function OfficeCommandPalette({
             }}
             className="w-full bg-transparent border-none text-slate-100 placeholder:text-slate-500 text-sm focus:outline-hidden"
           />
-          <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400 text-[10px] font-mono">
+          <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400 text-[10px] font-mono font-normal">
             ESC
           </kbd>
         </div>
@@ -234,7 +234,7 @@ export function OfficeCommandPalette({
                     </div>
                   </div>
                   <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ml-2 ${isSelected ? 'bg-blue-700 text-blue-100' : 'bg-slate-800 text-slate-500'
+                    className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded shrink-0 ml-2 ${isSelected ? 'bg-blue-700 text-blue-100' : 'bg-slate-800 text-slate-500'
                       }`}
                   >
                     {item.category}
@@ -248,7 +248,7 @@ export function OfficeCommandPalette({
         {/* Footer Hints */}
         <div className="px-4 py-2 bg-slate-950/80 border-t border-slate-800 text-[11px] text-slate-400 flex justify-between items-center">
           <span>Dùng phím mũi tên ↑ ↓ để duyệt, Enter để di chuyển camera &amp; mở chức năng</span>
-          <span className="text-blue-400 font-mono">AI Growth OS 2026</span>
+          <span className="text-blue-400 font-medium">AI Growth OS 2026</span>
         </div>
       </div>
     </div>

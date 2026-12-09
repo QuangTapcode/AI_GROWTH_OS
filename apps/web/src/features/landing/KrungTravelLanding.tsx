@@ -12,11 +12,18 @@ import { getSession } from "@/lib/session";
 import {
   AVATARS,
   CLOUD_IMAGE,
+  COMPARISON_ROWS,
+  DESTINATION_TRAVELOKA_URLS,
   HERO_SLIDES,
   INTERIOR_THUMBS,
+  ITINERARY_PRESETS,
+  PLATFORM_FEATURES,
+  PRICING_PLANS,
   RAIL_THUMBS,
   STAY_PROPERTIES,
+  TRAVELOKA_VIETNAM_HOTELS_URL,
   VIETNAM_DESTINATIONS,
+  type StayCategory,
   type StayProperty,
 } from "./krungTravelData";
 import "./KrungTravelLanding.css";
@@ -27,8 +34,13 @@ interface KrungTravelLandingProps {
 
 type ActivePopover = "dest" | "calendar" | "guests" | "os-menu" | null;
 type RaisedField = "dest" | "checkin" | "checkout" | "guests";
+type LandingLang = "vi" | "en";
+type CategoryFilter = "all" | StayCategory | "saved";
+type SortBy = "recommended" | "price_asc" | "price_desc" | "rating_desc";
+type FeatureTierFilter = "all" | "free" | "pro";
+type PreviewMode = "free" | "pro";
 
-const MONTH_NAMES = [
+const MONTH_NAMES_EN = [
   "January",
   "February",
   "March",
@@ -43,7 +55,7 @@ const MONTH_NAMES = [
   "December",
 ];
 
-const SHORT_MONTHS = [
+const SHORT_MONTHS_EN = [
   "Jan",
   "Feb",
   "Mar",
@@ -58,12 +70,38 @@ const SHORT_MONTHS = [
   "Dec",
 ];
 
-function formatShortDate(d: Date): string {
-  return `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}`;
+const DEST_LABELS_VI: Record<string, string> = {
+  Vietnam: "Tất cả Việt Nam",
+  "Hoi An & Da Nang": "Hội An & Đà Nẵng",
+  "Ha Long & North": "Hạ Long & Miền Bắc",
+  "Phu Quoc & South": "Phú Quốc & Cam Ranh",
+  "Ho Chi Minh & Hue": "TP.HCM & Huế",
+};
+
+const CATEGORY_LABELS: Record<StayCategory, { vi: string; en: string }> = {
+  villa: { vi: "Villa", en: "Villa" },
+  resort: { vi: "Resort", en: "Resort" },
+  boutique: { vi: "Boutique", en: "Boutique" },
+};
+
+function formatShortDate(d: Date, lang: LandingLang): string {
+  if (lang === "vi") {
+    return `${d.getDate()}/${d.getMonth() + 1}`;
+  }
+  return `${SHORT_MONTHS_EN[d.getMonth()]} ${d.getDate()}`;
 }
 
-function formatFullBookingDate(d: Date): string {
-  return `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+function formatFullBookingDate(d: Date, lang: LandingLang): string {
+  if (lang === "vi") {
+    return `${String(d.getDate()).padStart(2, "0")}/${String(
+      d.getMonth() + 1
+    ).padStart(2, "0")}/${d.getFullYear()}`;
+  }
+  return `${SHORT_MONTHS_EN[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
+function formatVnd(amount: number): string {
+  return `${amount.toLocaleString("vi-VN")}₫`;
 }
 
 function sameDay(a: Date | null, b: Date | null): boolean {
@@ -83,7 +121,6 @@ export default function KrungTravelLanding({
   fontVariablesClassName = "",
 }: KrungTravelLandingProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const cursorRef = useRef<HTMLDivElement | null>(null);
   const slideStackRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([null, null, null]);
   const photoRefs = useRef<Array<HTMLDivElement | null>>([null, null, null]);
@@ -93,14 +130,17 @@ export default function KrungTravelLanding({
   const railRef = useRef<HTMLDivElement | null>(null);
   const searchWrapRef = useRef<HTMLDivElement | null>(null);
   const staysSectionRef = useRef<HTMLElement | null>(null);
+  const featuresSectionRef = useRef<HTMLElement | null>(null);
+  const pricingSectionRef = useRef<HTMLElement | null>(null);
+  const contactSectionRef = useRef<HTMLElement | null>(null);
   const detailOverlayRef = useRef<HTMLDivElement | null>(null);
   const detailMainMediaRef = useRef<HTMLDivElement | null>(null);
   const detailHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const flightCloneRef = useRef<HTMLImageElement | null>(null);
   const navRightRef = useRef<HTMLDivElement | null>(null);
 
+  const [lang, setLang] = useState<LandingLang>("vi");
   const [introReady, setIntroReady] = useState(false);
-  const [isRecMode, setIsRecMode] = useState(false);
   const [navScrolled, setNavScrolled] = useState(false);
   const [viewport, setViewport] = useState({ w: 1440, h: 900 });
 
@@ -122,21 +162,43 @@ export default function KrungTravelLanding({
   const captionTimerRef = useRef<number | null>(null);
   const autoSlideTimerRef = useRef<number | null>(null);
 
-  // Search Bar, Calendar & Guests states
+  // Search Bar, Calendar, Filters & Guests states
   const [selectedDest, setSelectedDest] = useState("Vietnam");
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [sortBy, setSortBy] = useState<SortBy>("recommended");
+  const [searchKeyword, setSearchKeyword] = useState("");
   const [raisedField, setRaisedField] = useState<RaisedField>("checkin");
   const [openPopover, setOpenPopover] = useState<ActivePopover>(null);
   const [calYear, setCalYear] = useState(2026);
-  const [calMonth, setCalMonth] = useState(11); // December 2026
+  const [calMonth, setCalMonth] = useState(11);
   const [checkIn, setCheckIn] = useState<Date | null>(null);
   const [checkOut, setCheckOut] = useState<Date | null>(null);
   const [adults, setAdults] = useState(2);
   const [childrenCount, setChildrenCount] = useState(0);
   const [guestsTouched, setGuestsTouched] = useState(false);
 
+  // Features, Interactive Preview & Pricing states
+  const [featureTier, setFeatureTier] = useState<FeatureTierFilter>("all");
+  const [previewRegion, setPreviewRegion] = useState("Hoi An & Da Nang");
+  const [previewMode, setPreviewMode] = useState<PreviewMode>("free");
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(
+    "monthly"
+  );
+
+  // Consultation Form states
+  const [contactName, setContactName] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [contactBusiness, setContactBusiness] = useState("");
+  const [contactPlan, setContactPlan] = useState<"free" | "pro" | "enterprise">(
+    "pro"
+  );
+  const [contactNote, setContactNote] = useState("");
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [contactSubmitted, setContactSubmitted] = useState(false);
+
   // Cards & Likes
   const [visibleCards, setVisibleCards] = useState<Record<number, boolean>>({});
-  const [likedIds, setLikedIds] = useState<Record<number, boolean>>({});
+  const [likedIds, setLikedIds] = useState<Record<number, boolean>>({ 1: true });
   const [poppingId, setPoppingId] = useState<number | null>(null);
 
   // Detail Page & Flight
@@ -149,7 +211,6 @@ export default function KrungTravelLanding({
   const [activeInteriorPhoto, setActiveInteriorPhoto] = useState<string | null>(
     null
   );
-  const [isBooked, setIsBooked] = useState(false);
   const [isRated, setIsRated] = useState(false);
   const [osEntryHref, setOsEntryHref] = useState("/dashboard");
 
@@ -157,10 +218,12 @@ export default function KrungTravelLanding({
     detailOpenRef.current = detailOpen;
   }, [detailOpen]);
 
-  // Initial viewport, ?rec detection, session check, and Intro choreography
+  // Initial viewport, session check, and Intro choreography
   useEffect(() => {
-    const session = getSession();
-    setOsEntryHref(session ? "/dashboard" : "/login");
+    const tSession = window.setTimeout(() => {
+      const session = getSession();
+      setOsEntryHref(session ? "/dashboard" : "/login");
+    }, 0);
 
     const updateSize = () => {
       setViewport({
@@ -170,13 +233,8 @@ export default function KrungTravelLanding({
     };
     updateSize();
 
-    if (window.location.search.includes("rec")) {
-      setIsRecMode(true);
-    }
-
     liveSlideStartRef.current = performance.now();
 
-    // Initialise slide 0 as visible base
     const s0 = slideRefs.current[0];
     if (s0) {
       s0.classList.add("is-base");
@@ -192,48 +250,23 @@ export default function KrungTravelLanding({
 
     window.addEventListener("resize", updateSize);
     return () => {
+      window.clearTimeout(tSession);
       window.clearTimeout(tIntro);
       window.clearTimeout(tCap);
       window.removeEventListener("resize", updateSize);
     };
   }, []);
 
-  // Custom Cursor & Pointer Parallax
+  // Subtle Hero Pointer Parallax
   useEffect(() => {
-    const cursor = cursorRef.current;
-    if (!cursor) return;
-
     const onMove = (e: PointerEvent) => {
-      cursor.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
-
-      const target = e.target as HTMLElement | null;
-      const clickable = target?.closest(
-        'a, button, [role="button"], .kr-card, .kr-thumb, .kr-field, .kr-interior-thumb'
-      );
-      if (clickable) {
-        cursor.classList.add("is-hover");
-      } else {
-        cursor.classList.remove("is-hover");
-      }
-
       pointerNormRef.current.tx =
         (e.clientX / Math.max(window.innerWidth, 1) - 0.5) * 2;
       pointerNormRef.current.ty =
         (e.clientY / Math.max(window.innerHeight, 1) - 0.5) * 2;
     };
-
-    const onDown = () => cursor.classList.add("is-down");
-    const onUp = () => cursor.classList.remove("is-down");
-
     window.addEventListener("pointermove", onMove, { passive: true });
-    window.addEventListener("pointerdown", onDown, { passive: true });
-    window.addEventListener("pointerup", onUp, { passive: true });
-
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointerup", onUp);
-    };
+    return () => window.removeEventListener("pointermove", onMove);
   }, []);
 
   // Misty Right-to-Left Slide Wipe & Ken Burns rAF Loop
@@ -285,7 +318,6 @@ export default function KrungTravelLanding({
     };
   }, []);
 
-  // Auto-advance every 5.2s
   const resetAutoAdvance = useCallback(() => {
     if (autoSlideTimerRef.current) {
       window.clearInterval(autoSlideTimerRef.current);
@@ -402,13 +434,13 @@ export default function KrungTravelLanding({
     return () => window.cancelAnimationFrame(rafId);
   }, []);
 
-  // Scroll Choreography (Slides lag, bottom clouds swell & rise, top clouds fade in, rail fades, nav solid)
+  // Scroll Choreography
   useEffect(() => {
     const onScroll = () => {
       const sy = window.scrollY;
       const vh = Math.max(window.innerHeight, 680);
 
-      setNavScrolled(sy > vh * 0.3);
+      setNavScrolled(sy > vh * 0.25);
 
       if (slideStackRef.current) {
         slideStackRef.current.style.transform = `translate3d(0, ${(
@@ -442,7 +474,16 @@ export default function KrungTravelLanding({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Outside click closes popovers
+  const handleCloseDetail = useCallback(() => {
+    setDetailOpen(false);
+    setDetailBlocksIn(false);
+    setAwaitingFlight(false);
+    if (flightCloneRef.current) {
+      flightCloneRef.current.style.display = "none";
+    }
+  }, []);
+
+  // Outside click & Escape close popovers / modal
   useEffect(() => {
     const onDocPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -467,7 +508,53 @@ export default function KrungTravelLanding({
       document.removeEventListener("mousedown", onDocPointerDown);
       window.removeEventListener("keydown", onEsc);
     };
-  }, [openPopover, detailOpen]);
+  }, [openPopover, detailOpen, handleCloseDetail]);
+
+  // Filtered & Sorted Hotels
+  const savedCount = useMemo(
+    () => Object.values(likedIds).filter(Boolean).length,
+    [likedIds]
+  );
+
+  const filteredStays = useMemo(() => {
+    const q = searchKeyword.trim().toLowerCase();
+    const list = STAY_PROPERTIES.filter((s) => {
+      if (selectedDest !== "Vietnam" && s.region !== selectedDest) return false;
+      if (categoryFilter === "saved" && !likedIds[s.id]) return false;
+      if (
+        categoryFilter !== "all" &&
+        categoryFilter !== "saved" &&
+        s.category !== categoryFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay =
+          `${s.name} ${s.area} ${s.region} ${s.highlights.join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (sortBy === "price_asc") {
+      return [...list].sort((a, b) => a.priceNum - b.priceNum);
+    }
+    if (sortBy === "price_desc") {
+      return [...list].sort((a, b) => b.priceNum - a.priceNum);
+    }
+    if (sortBy === "rating_desc") {
+      return [...list].sort(
+        (a, b) => b.ratingNum - a.ratingNum || b.reviewsCount - a.reviewsCount
+      );
+    }
+    return list;
+  }, [selectedDest, categoryFilter, searchKeyword, sortBy, likedIds]);
+
+  const isStayFiltered =
+    selectedDest !== "Vietnam" ||
+    categoryFilter !== "all" ||
+    sortBy !== "recommended" ||
+    searchKeyword.trim().length > 0;
 
   // IntersectionObserver for Card Stagger Entrance
   useEffect(() => {
@@ -489,12 +576,12 @@ export default function KrungTravelLanding({
           }
         });
       },
-      { threshold: 0.12 }
+      { threshold: 0.08 }
     );
 
     cards.forEach((c) => observer.observe(c));
     return () => observer.disconnect();
-  }, []);
+  }, [filteredStays]);
 
   // Right Rail Dynamic Geometry
   const railLayout = useMemo(() => {
@@ -507,17 +594,31 @@ export default function KrungTravelLanding({
     const startY = 74 + heroH * 0.085;
 
     const litThumbIdx = HERO_SLIDES[activeSlide].litThumbIndex;
-    let cursorY = startY;
-
-    const thumbs = RAIL_THUMBS.map((t) => {
-      const isLit = t.index === litThumbIdx;
-      const size = isLit ? activeSize : inactiveSize;
-      const top = cursorY;
-      const left = centerX - size / 2;
-      const cy = top + size / 2;
-      cursorY += size + gap;
-      return { ...t, isLit, size, top, left, cy };
-    });
+    const { thumbs } = RAIL_THUMBS.reduce<{
+      cursorY: number;
+      thumbs: Array<
+        (typeof RAIL_THUMBS)[number] & {
+          isLit: boolean;
+          size: number;
+          top: number;
+          left: number;
+          cy: number;
+        }
+      >;
+    }>(
+      (acc, t) => {
+        const isLit = t.index === litThumbIdx;
+        const size = isLit ? activeSize : inactiveSize;
+        const top = acc.cursorY;
+        const left = centerX - size / 2;
+        const cy = top + size / 2;
+        return {
+          cursorY: top + size + gap,
+          thumbs: [...acc.thumbs, { ...t, isLit, size, top, left, cy }],
+        };
+      },
+      { cursorY: startY, thumbs: [] }
+    );
 
     const activeThumb = thumbs.find((t) => t.isLit) ?? thumbs[2];
     const innerRingDiam = activeSize + 2 * (vw * 0.05);
@@ -548,7 +649,7 @@ export default function KrungTravelLanding({
   const calendarCells = useMemo(() => {
     const firstDay = new Date(calYear, calMonth, 1);
     const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-    const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+    const startOffset = (firstDay.getDay() + 6) % 7;
     const cells: Array<Date | null> = [];
     for (let i = 0; i < startOffset; i++) cells.push(null);
     for (let d = 1; d <= daysInMonth; d++) {
@@ -566,7 +667,6 @@ export default function KrungTravelLanding({
       setCheckOut(day);
       setRaisedField("guests");
       setGuestsTouched(true);
-      // Automatically open Visitors popover after picking check-out
       setOpenPopover("guests");
     } else {
       setCheckIn(day);
@@ -594,7 +694,6 @@ export default function KrungTravelLanding({
 
     setSelectedStay(stay);
     setActiveInteriorPhoto(null);
-    setIsBooked(false);
     setIsRated(false);
     setOpenPopover(null);
     setDetailBlocksIn(false);
@@ -675,31 +774,84 @@ export default function KrungTravelLanding({
     });
   };
 
-  const handleCloseDetail = () => {
-    setDetailOpen(false);
-    setDetailBlocksIn(false);
-    setAwaitingFlight(false);
-    if (flightCloneRef.current) {
-      flightCloneRef.current.style.display = "none";
+  const handleConsultationSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setContactError(null);
+    if (!contactName.trim()) {
+      setContactError(
+        lang === "vi"
+          ? "Vui lòng nhập họ tên hoặc người liên hệ."
+          : "Please enter a contact name."
+      );
+      return;
     }
+    if (
+      !contactEmail.trim() ||
+      (!contactEmail.includes("@") && contactEmail.trim().length < 8)
+    ) {
+      setContactError(
+        lang === "vi"
+          ? "Vui lòng nhập email hoặc số điện thoại hợp lệ."
+          : "Please enter a valid email address or phone number."
+      );
+      return;
+    }
+    setContactSubmitted(true);
   };
 
   const totalGuests = adults + childrenCount;
   const guestsSubLabel = guestsTouched
-    ? `${totalGuests} ${totalGuests === 1 ? "guest" : "guests"}`
-    : "Add guests";
+    ? lang === "vi"
+      ? `${totalGuests} khách`
+      : `${totalGuests} ${totalGuests === 1 ? "guest" : "guests"}`
+    : lang === "vi"
+      ? "Thêm khách"
+      : "Add guests";
 
   const detailCheckInText = checkIn
-    ? formatFullBookingDate(checkIn)
-    : "Dec 22, 2026";
+    ? formatFullBookingDate(checkIn, lang)
+    : lang === "vi"
+      ? "22/12/2026"
+      : "Dec 22, 2026";
   const detailCheckOutText = checkOut
-    ? formatFullBookingDate(checkOut)
-    : "Dec 27, 2026";
+    ? formatFullBookingDate(checkOut, lang)
+    : lang === "vi"
+      ? "25/12/2026"
+      : "Dec 25, 2026";
+
+  const nightsCount = useMemo(() => {
+    if (checkIn && checkOut) {
+      const diff = Math.round(
+        (checkOut.getTime() - checkIn.getTime()) / 86_400_000
+      );
+      return Math.max(1, diff);
+    }
+    return 3;
+  }, [checkIn, checkOut]);
 
   const similarStays = useMemo(
     () => STAY_PROPERTIES.filter((s) => s.id !== selectedStay.id).slice(0, 4),
     [selectedStay.id]
   );
+
+  const visibleFeatures = useMemo(
+    () =>
+      PLATFORM_FEATURES.filter(
+        (f) => featureTier === "all" || f.tier === featureTier
+      ),
+    [featureTier]
+  );
+
+  const activePreset = useMemo(
+    () =>
+      ITINERARY_PRESETS.find((p) => p.region === previewRegion) ??
+      ITINERARY_PRESETS[0],
+    [previewRegion]
+  );
+
+  const currentCaption = HERO_SLIDES[captionSlide];
+  const activeSearchTravelokaUrl =
+    DESTINATION_TRAVELOKA_URLS[selectedDest] ?? TRAVELOKA_VIETNAM_HOTELS_URL;
 
   const renderStarIcons = (count: number) =>
     Array.from({ length: count }, (_, idx) => (
@@ -714,18 +866,21 @@ export default function KrungTravelLanding({
     forceVisible = false
   ) => {
     const isLiked = !!likedIds[stay.id];
-    const isVisible = forceVisible || !!visibleCards[stay.id];
+    const isVisible = forceVisible || isStayFiltered || !!visibleCards[stay.id];
+    const catLabel = CATEGORY_LABELS[stay.category][lang];
+
     return (
       <article
         key={stay.id}
         data-card-id={forceVisible ? undefined : stay.id}
         className={`kr-card${isVisible ? " is-visible" : ""}`}
         style={{
-          transitionDelay: forceVisible ? "0ms" : `${(idx % 4) * 90}ms`,
+          transitionDelay:
+            forceVisible || isStayFiltered ? "0ms" : `${(idx % 4) * 80}ms`,
         }}
         role="button"
         tabIndex={0}
-        aria-label={`${stay.name}, ${stay.area}, ${stay.priceFormatted} per night`}
+        aria-label={`${stay.name}, ${stay.area}, ${stay.priceVndFormatted}`}
         onClick={(e) => handleOpenDetail(stay, e.currentTarget)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -734,68 +889,102 @@ export default function KrungTravelLanding({
           }
         }}
       >
-        <img
-          src={stay.photo700}
-          alt={stay.name}
-          className="kr-card-img"
-          loading="lazy"
-        />
-        <div className="kr-card-grad" />
+        <div className="kr-card-media">
+          <img
+            src={stay.photo700}
+            alt={stay.name}
+            className="kr-card-img"
+            loading="lazy"
+          />
+          <div className="kr-card-grad" />
 
-        <div className="kr-price-pill">
-          {stay.priceFormatted}
-          <span>/night</span>
+          <div className="kr-price-pill">
+            {lang === "vi" ? stay.priceVndFormatted : stay.priceFormatted}
+            <span>{lang === "vi" ? "/đêm" : "/night"}</span>
+          </div>
+
+          <span className="kr-cat-badge">{catLabel}</span>
+
+          <button
+            type="button"
+            className={`kr-heart-btn${isLiked ? " is-liked" : ""}${
+              poppingId === stay.id ? " is-popping" : ""
+            }`}
+            aria-pressed={isLiked}
+            aria-label={`Save ${stay.name}`}
+            onClick={(e) => handleToggleHeart(e, stay.id)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+            </svg>
+          </button>
+
+          <div className="kr-card-meta">
+            <h3 className="kr-card-name">{stay.name}</h3>
+            <div className="kr-card-loc">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
+              </svg>
+              <span>{stay.area}</span>
+            </div>
+            <div className="kr-card-stars">
+              {renderStarIcons(5)}
+              <span>
+                {stay.rating} ({stay.reviewsCount})
+              </span>
+            </div>
+          </div>
         </div>
 
-        <button
-          type="button"
-          className={`kr-heart-btn${isLiked ? " is-liked" : ""}${
-            poppingId === stay.id ? " is-popping" : ""
-          }`}
-          aria-pressed={isLiked}
-          aria-label={`Save ${stay.name}`}
-          onClick={(e) => handleToggleHeart(e, stay.id)}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-          </svg>
-        </button>
-
-        <div className="kr-card-meta">
-          <h3 className="kr-card-name">{stay.name}</h3>
-          <div className="kr-card-loc">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
-              <circle cx="12" cy="10" r="3" />
-            </svg>
-            <span>{stay.area}</span>
+        <div className="kr-card-footer">
+          <div className="kr-card-tags">
+            {stay.highlights.slice(0, 2).map((h) => (
+              <span key={h} className="kr-card-tag">
+                {h}
+              </span>
+            ))}
           </div>
-          <div className="kr-card-stars">
-            {renderStarIcons(5)}
-            <span>{stay.rating}</span>
+
+          <div className="kr-card-actions">
+            <button
+              type="button"
+              className="kr-card-detail-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenDetail(
+                  stay,
+                  e.currentTarget.closest(".kr-card") as HTMLElement | null
+                );
+              }}
+            >
+              {lang === "vi" ? "Chi tiết" : "Details"}
+            </button>
+            <a
+              href={stay.travelokaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="kr-tvk-btn"
+              title={stay.travelokaLabel}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span>{lang === "vi" ? "Đặt Traveloka" : "Traveloka"}</span>
+              <span aria-hidden="true">↗</span>
+            </a>
           </div>
         </div>
       </article>
     );
   };
 
-  const currentCaption = HERO_SLIDES[captionSlide];
-
   return (
     <div
       ref={rootRef}
-      lang="en"
+      lang={lang}
       className={`kr-root ${fontVariablesClassName}${
         introReady ? " is-intro-ready" : ""
       }`.trim()}
     >
-      {/* Custom Dot / Ring Cursor */}
-      <div
-        ref={cursorRef}
-        className={`kr-cursor${isRecMode ? " is-rec" : ""}`}
-        aria-hidden="true"
-      />
-
       {/* Shared-Element Floating Photo Clone */}
       <img
         ref={flightCloneRef}
@@ -830,7 +1019,9 @@ export default function KrungTravelLanding({
               setOpenPopover((p) => (p === "guests" ? null : "guests"));
             }}
           >
-            <span>Visitors</span>
+            <span>
+              {lang === "vi" ? `${totalGuests} khách` : `${totalGuests} guests`}
+            </span>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <polyline points="6 9 12 15 18 9" />
             </svg>
@@ -847,31 +1038,40 @@ export default function KrungTravelLanding({
               staysSectionRef.current?.scrollIntoView({ behavior: "smooth" });
             }}
           >
-            Apartments
+            {lang === "vi" ? "Khách sạn" : "Hotels"}
           </a>
           <a
-            href="#hero"
+            href="#features"
             className="kr-nav-link"
             onClick={(e) => {
               e.preventDefault();
               if (detailOpen) handleCloseDetail();
-              window.scrollTo({ top: 0, behavior: "smooth" });
-              triggerSlide(2);
-              resetAutoAdvance();
+              featuresSectionRef.current?.scrollIntoView({ behavior: "smooth" });
             }}
           >
-            Where to go
+            {lang === "vi" ? "Tính năng" : "Features"}
           </a>
           <a
-            href="#stays"
+            href="#pricing"
             className="kr-nav-link"
             onClick={(e) => {
               e.preventDefault();
               if (detailOpen) handleCloseDetail();
-              staysSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+              pricingSectionRef.current?.scrollIntoView({ behavior: "smooth" });
             }}
           >
-            Contact Us
+            {lang === "vi" ? "Free / Pro" : "Free / Pro"}
+          </a>
+          <a
+            href="#contact"
+            className="kr-nav-link"
+            onClick={(e) => {
+              e.preventDefault();
+              if (detailOpen) handleCloseDetail();
+              contactSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+            }}
+          >
+            {lang === "vi" ? "Liên hệ" : "Contact"}
           </a>
         </nav>
 
@@ -881,7 +1081,7 @@ export default function KrungTravelLanding({
           </Link>
 
           <Link href={osEntryHref} className="kr-enter-os-btn">
-            <span>Enter System</span>
+            <span>{lang === "vi" ? "Vào hệ thống" : "Enter System"}</span>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 12h14M13 6l6 6-6 6" />
             </svg>
@@ -889,16 +1089,11 @@ export default function KrungTravelLanding({
 
           <button
             type="button"
-            className="kr-globe-btn"
-            aria-label="Select language or region"
-            onClick={() =>
-              setOpenPopover((p) => (p === "os-menu" ? null : "os-menu"))
-            }
+            className="kr-lang-pill"
+            aria-label="Switch language VI / EN"
+            onClick={() => setLang((prev) => (prev === "vi" ? "en" : "vi"))}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9.5" />
-              <path d="M2.5 12h19M12 2.5a14.5 14.5 0 0 1 0 19M12 2.5a14.5 14.5 0 0 0 0 19" />
-            </svg>
+            {lang === "vi" ? "VI" : "EN"}
           </button>
 
           <button
@@ -941,8 +1136,16 @@ export default function KrungTravelLanding({
               <Link href="/community-growth" role="menuitem">
                 Community Growth
               </Link>
+              <a
+                href={TRAVELOKA_VIETNAM_HOTELS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                role="menuitem"
+              >
+                Traveloka Hotels ↗
+              </a>
               <Link href="/login" role="menuitem">
-                Sign In
+                {lang === "vi" ? "Đăng nhập" : "Sign In"}
               </Link>
             </div>
           )}
@@ -1006,11 +1209,9 @@ export default function KrungTravelLanding({
                 );
               })}
 
-              {/* Misty Blush-White Wipe Band */}
               <div ref={mistBandRef} className="kr-mist-band" />
             </div>
 
-            {/* Top Volumetric Cloud Layer (fades in on scroll) */}
             <div ref={cloudTopRef} className="kr-cloud-top-wrap">
               <div
                 className="kr-cloud-top-img"
@@ -1018,7 +1219,6 @@ export default function KrungTravelLanding({
               />
             </div>
 
-            {/* Bottom Volumetric Cloud Bank (two drifting screen-blended copies) */}
             <div ref={cloudBankRef} className="kr-cloud-bank">
               <div
                 className="kr-cloud-layer kr-cloud-back"
@@ -1030,10 +1230,8 @@ export default function KrungTravelLanding({
               />
             </div>
 
-            {/* Peach Bottom Fade */}
             <div className="kr-hero-fade" />
 
-            {/* 4.3 Right Rail: Concentric Rings, Thumbnails, Connector & Caption */}
             <div ref={railRef} className="kr-rail">
               <div
                 className="kr-ring"
@@ -1107,7 +1305,7 @@ export default function KrungTravelLanding({
             </div>
           </div>
 
-          {/* 5. Search Bar + Working Date-Range & Guest Popovers */}
+          {/* 5. Search Bar + Popovers */}
           <div ref={searchWrapRef} className="kr-search-wrap">
             <div className="kr-search-bar" role="search">
               <button
@@ -1126,9 +1324,15 @@ export default function KrungTravelLanding({
                     <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
                     <circle cx="12" cy="10" r="3" />
                   </svg>
-                  <span className="kr-field-label">{selectedDest}</span>
+                  <span className="kr-field-label">
+                    {lang === "vi"
+                      ? DEST_LABELS_VI[selectedDest] ?? selectedDest
+                      : selectedDest}
+                  </span>
                 </span>
-                <span className="kr-field-sub">Choose the destination</span>
+                <span className="kr-field-sub">
+                  {lang === "vi" ? "Chọn điểm đến" : "Choose destination"}
+                </span>
               </button>
 
               <button
@@ -1151,12 +1355,16 @@ export default function KrungTravelLanding({
                     <line x1="8" y1="2" x2="8" y2="6" />
                     <line x1="3" y1="10" x2="21" y2="10" />
                   </svg>
-                  <span className="kr-field-label">Check in</span>
+                  <span className="kr-field-label">
+                    {lang === "vi" ? "Nhận phòng" : "Check in"}
+                  </span>
                 </span>
-                <span
-                  className={`kr-field-sub${checkIn ? " has-val" : ""}`}
-                >
-                  {checkIn ? formatShortDate(checkIn) : "Add date"}
+                <span className={`kr-field-sub${checkIn ? " has-val" : ""}`}>
+                  {checkIn
+                    ? formatShortDate(checkIn, lang)
+                    : lang === "vi"
+                      ? "Chọn ngày"
+                      : "Add date"}
                 </span>
               </button>
 
@@ -1180,12 +1388,16 @@ export default function KrungTravelLanding({
                     <line x1="8" y1="2" x2="8" y2="6" />
                     <line x1="3" y1="10" x2="21" y2="10" />
                   </svg>
-                  <span className="kr-field-label">Check out</span>
+                  <span className="kr-field-label">
+                    {lang === "vi" ? "Trả phòng" : "Check out"}
+                  </span>
                 </span>
-                <span
-                  className={`kr-field-sub${checkOut ? " has-val" : ""}`}
-                >
-                  {checkOut ? formatShortDate(checkOut) : "Add date"}
+                <span className={`kr-field-sub${checkOut ? " has-val" : ""}`}>
+                  {checkOut
+                    ? formatShortDate(checkOut, lang)
+                    : lang === "vi"
+                      ? "Chọn ngày"
+                      : "Add date"}
                 </span>
               </button>
 
@@ -1207,7 +1419,9 @@ export default function KrungTravelLanding({
                     <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
                     <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                   </svg>
-                  <span className="kr-field-label">Visitors</span>
+                  <span className="kr-field-label">
+                    {lang === "vi" ? "Số khách" : "Visitors"}
+                  </span>
                 </span>
                 <span
                   className={`kr-field-sub${guestsTouched ? " has-val" : ""}`}
@@ -1216,25 +1430,39 @@ export default function KrungTravelLanding({
                 </span>
               </button>
 
-              <button
-                type="button"
-                className="kr-send-btn"
-                aria-label="Search stays in Vietnam"
-                onClick={() => {
-                  setOpenPopover(null);
-                  staysSectionRef.current?.scrollIntoView({
-                    behavior: "smooth",
-                  });
-                }}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <line x1="22" y1="2" x2="11" y2="13" />
-                  <polygon points="22 2 15 22 11 13 2 9 22 2" />
-                </svg>
-              </button>
+              <div className="kr-search-actions">
+                <button
+                  type="button"
+                  className="kr-send-btn"
+                  aria-label="Search stays in Vietnam"
+                  title={
+                    lang === "vi"
+                      ? "Xem danh sách phòng phù hợp"
+                      : "Scroll to matching stays"
+                  }
+                  onClick={() => {
+                    setOpenPopover(null);
+                    staysSectionRef.current?.scrollIntoView({
+                      behavior: "smooth",
+                    });
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <line x1="22" y1="2" x2="11" y2="13" />
+                    <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                  </svg>
+                </button>
+                <a
+                  href={activeSearchTravelokaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="kr-tvk-search-link"
+                >
+                  <span>Traveloka ↗</span>
+                </a>
+              </div>
             </div>
 
-            {/* Destination Popover */}
             {openPopover === "dest" && (
               <div
                 className="kr-popover kr-dest-popover"
@@ -1254,14 +1482,19 @@ export default function KrungTravelLanding({
                       setOpenPopover("calendar");
                     }}
                   >
-                    <span>{dest === "Vietnam" ? "All Vietnam" : dest}</span>
+                    <span>
+                      {lang === "vi"
+                        ? DEST_LABELS_VI[dest] ?? dest
+                        : dest === "Vietnam"
+                          ? "All Vietnam"
+                          : dest}
+                    </span>
                     {selectedDest === dest && <span aria-hidden="true">✓</span>}
                   </button>
                 ))}
               </div>
             )}
 
-            {/* Calendar Popover */}
             {openPopover === "calendar" && (
               <div
                 className="kr-popover kr-cal-popover"
@@ -1285,7 +1518,9 @@ export default function KrungTravelLanding({
                     ‹
                   </button>
                   <span className="kr-cal-month">
-                    {MONTH_NAMES[calMonth]} {calYear}
+                    {lang === "vi"
+                      ? `Tháng ${calMonth + 1} / ${calYear}`
+                      : `${MONTH_NAMES_EN[calMonth]} ${calYear}`}
                   </span>
                   <button
                     type="button"
@@ -1305,7 +1540,10 @@ export default function KrungTravelLanding({
                 </div>
 
                 <div className="kr-cal-weekdays">
-                  {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d) => (
+                  {(lang === "vi"
+                    ? ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+                    : ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+                  ).map((d) => (
                     <span key={d}>{d}</span>
                   ))}
                 </div>
@@ -1342,7 +1580,6 @@ export default function KrungTravelLanding({
               </div>
             )}
 
-            {/* Visitors Popover */}
             {openPopover === "guests" && (
               <div
                 className="kr-popover kr-guests-popover"
@@ -1351,8 +1588,12 @@ export default function KrungTravelLanding({
               >
                 <div className="kr-guest-row">
                   <div>
-                    <div className="kr-guest-title">Adults</div>
-                    <div className="kr-guest-sub">Ages 13+</div>
+                    <div className="kr-guest-title">
+                      {lang === "vi" ? "Người lớn" : "Adults"}
+                    </div>
+                    <div className="kr-guest-sub">
+                      {lang === "vi" ? "Từ 13 tuổi trở lên" : "Ages 13+"}
+                    </div>
                   </div>
                   <div className="kr-stepper">
                     <button
@@ -1385,8 +1626,12 @@ export default function KrungTravelLanding({
 
                 <div className="kr-guest-row">
                   <div>
-                    <div className="kr-guest-title">Children</div>
-                    <div className="kr-guest-sub">Ages 2–12</div>
+                    <div className="kr-guest-title">
+                      {lang === "vi" ? "Trẻ em" : "Children"}
+                    </div>
+                    <div className="kr-guest-sub">
+                      {lang === "vi" ? "Từ 2 – 12 tuổi" : "Ages 2–12"}
+                    </div>
                   </div>
                   <div className="kr-stepper">
                     <button
@@ -1421,7 +1666,52 @@ export default function KrungTravelLanding({
           </div>
         </section>
 
-        {/* 6. "Recomended Places to Stay" Section */}
+        {/* 5.5 Editorial Trust & Partner Strip */}
+        <section className="kr-trust-strip" aria-label="Platform highlights">
+          <div className="kr-trust-inner">
+            <div className="kr-trust-metric">
+              <strong>8 AI Agents</strong>
+              <span>
+                {lang === "vi"
+                  ? "Tự hành 24/7 trong Văn phòng 3D"
+                  : "Autonomous 24/7 in 3D Office"}
+              </span>
+            </div>
+            <div className="kr-trust-metric">
+              <strong>14 Phòng ban</strong>
+              <span>
+                {lang === "vi"
+                  ? "SEO · TikTok · Community · Maps"
+                  : "SEO · TikTok · Community · Maps"}
+              </span>
+            </div>
+            <div className="kr-trust-metric">
+              <strong>4,85 / 5 ★</strong>
+              <span>
+                {lang === "vi"
+                  ? "Từ 1.565+ lượt đánh giá lưu trú"
+                  : "Across 1,565+ verified stay reviews"}
+              </span>
+            </div>
+            <a
+              href={TRAVELOKA_VIETNAM_HOTELS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="kr-trust-partner"
+            >
+              <div>
+                <small>
+                  {lang === "vi"
+                    ? "Liên kết đặt phòng chính thức"
+                    : "Direct hotel booking partner"}
+                </small>
+                <strong>Traveloka Hotels Vietnam ↗</strong>
+              </div>
+            </a>
+          </div>
+        </section>
+
+        {/* 6. Stays Discovery & Traveloka Booking */}
         <section
           id="stays"
           ref={staysSectionRef}
@@ -1429,32 +1719,822 @@ export default function KrungTravelLanding({
           aria-labelledby="stays-heading"
         >
           <div className="kr-stays-head">
-            <h2 id="stays-heading" className="kr-serif-heading">
-              Recomended Places to Stay
-            </h2>
-            <button
-              type="button"
-              className="kr-see-all"
-              onClick={() => {
-                setSelectedDest("Vietnam");
-                staysSectionRef.current?.scrollIntoView({ behavior: "smooth" });
-              }}
-            >
-              See All
-            </button>
+            <div>
+              <p className="kr-section-kicker">
+                {lang === "vi"
+                  ? "Miễn phí khám phá & đặt phòng trực tiếp qua Traveloka"
+                  : "Free stay discovery & direct Traveloka hotel booking"}
+              </p>
+              <h2 id="stays-heading" className="kr-serif-heading">
+                {lang === "vi"
+                  ? "Điểm lưu trú tuyển chọn tại Việt Nam"
+                  : "Recommended Places to Stay"}
+              </h2>
+            </div>
+
+            <div className="kr-stays-head-actions">
+              <a
+                href={activeSearchTravelokaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="kr-tvk-outline-btn"
+              >
+                {lang === "vi"
+                  ? "Mở thêm trên Traveloka ↗"
+                  : "Browse more on Traveloka ↗"}
+              </a>
+              <button
+                type="button"
+                className="kr-see-all"
+                onClick={() => {
+                  setSelectedDest("Vietnam");
+                  setCategoryFilter("all");
+                  setSortBy("recommended");
+                  setSearchKeyword("");
+                }}
+              >
+                {lang === "vi" ? "Xem tất cả" : "See All"}
+              </button>
+            </div>
           </div>
 
-          <div className="kr-cards-grid">
-            {STAY_PROPERTIES.filter(
-              (s) => selectedDest === "Vietnam" || s.region === selectedDest
-            ).map((stay, idx) =>
-              renderStayCard(stay, idx, selectedDest !== "Vietnam")
-            )}
+          {/* Interactive Filter Toolbar */}
+          <div className="kr-filter-toolbar">
+            <div className="kr-chip-group" role="tablist" aria-label="Regions">
+              {VIETNAM_DESTINATIONS.map((dest) => (
+                <button
+                  key={dest}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedDest === dest}
+                  className={`kr-chip${
+                    selectedDest === dest ? " is-active" : ""
+                  }`}
+                  onClick={() => setSelectedDest(dest)}
+                >
+                  {lang === "vi"
+                    ? DEST_LABELS_VI[dest] ?? dest
+                    : dest === "Vietnam"
+                      ? "All Vietnam"
+                      : dest}
+                </button>
+              ))}
+            </div>
+
+            <div className="kr-filter-controls">
+              <div className="kr-chip-group" aria-label="Property categories">
+                {(
+                  [
+                    { id: "all", vi: "Tất cả hạng", en: "All types" },
+                    { id: "villa", vi: "Villa", en: "Villa" },
+                    { id: "resort", vi: "Resort", en: "Resort" },
+                    { id: "boutique", vi: "Boutique", en: "Boutique" },
+                    {
+                      id: "saved",
+                      vi: `Đã lưu ♥ (${savedCount})`,
+                      en: `Saved ♥ (${savedCount})`,
+                    },
+                  ] as const
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={`kr-chip is-subtle${
+                      categoryFilter === cat.id ? " is-active" : ""
+                    }`}
+                    onClick={() => setCategoryFilter(cat.id)}
+                  >
+                    {lang === "vi" ? cat.vi : cat.en}
+                  </button>
+                ))}
+              </div>
+
+              <div className="kr-filter-inputs">
+                <input
+                  type="search"
+                  className="kr-filter-input"
+                  value={searchKeyword}
+                  onChange={(e) => setSearchKeyword(e.target.value)}
+                  placeholder={
+                    lang === "vi"
+                      ? "Tìm tên khách sạn, thành phố..."
+                      : "Filter hotel or city..."
+                  }
+                  aria-label="Filter hotels by keyword"
+                />
+                <select
+                  className="kr-filter-select"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortBy)}
+                  aria-label="Sort hotels"
+                >
+                  <option value="recommended">
+                    {lang === "vi" ? "Sắp xếp: Đề xuất" : "Sort: Recommended"}
+                  </option>
+                  <option value="price_asc">
+                    {lang === "vi" ? "Giá: Thấp → Cao" : "Price: Low → High"}
+                  </option>
+                  <option value="price_desc">
+                    {lang === "vi" ? "Giá: Cao → Thấp" : "Price: High → Low"}
+                  </option>
+                  <option value="rating_desc">
+                    {lang === "vi" ? "Đánh giá cao nhất" : "Top Rated"}
+                  </option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {filteredStays.length === 0 ? (
+            <div className="kr-empty-state">
+              <p>
+                {lang === "vi"
+                  ? "Không có khách sạn nào khớp với bộ lọc hiện tại."
+                  : "No properties match your active filters."}
+              </p>
+              <button
+                type="button"
+                className="kr-see-all"
+                onClick={() => {
+                  setSelectedDest("Vietnam");
+                  setCategoryFilter("all");
+                  setSearchKeyword("");
+                  setSortBy("recommended");
+                }}
+              >
+                {lang === "vi" ? "Đặt lại bộ lọc" : "Reset Filters"}
+              </button>
+            </div>
+          ) : (
+            <div className="kr-cards-grid">
+              {filteredStays.map((stay, idx) => renderStayCard(stay, idx))}
+            </div>
+          )}
+        </section>
+
+        {/* 7. Free vs Pro Features Showcase */}
+        <section
+          id="features"
+          ref={featuresSectionRef}
+          className="kr-section-band kr-features-sec"
+          aria-labelledby="features-heading"
+        >
+          <div className="kr-band-container">
+            <div className="kr-band-header">
+              <div>
+                <p className="kr-section-kicker">
+                  {lang === "vi"
+                    ? "Phân tách rõ trải nghiệm Miễn phí & Nâng cấp Trả phí"
+                    : "Clear separation between Free traveler tools & Paid Pro AI"}
+                </p>
+                <h2 id="features-heading" className="kr-serif-heading">
+                  {lang === "vi"
+                    ? "Tính năng nền tảng: Free cho du khách, Pro cho tăng trưởng"
+                    : "Platform Capabilities: Free to Book, Pro to Scale"}
+                </h2>
+              </div>
+
+              <div className="kr-tier-tabs" role="tablist">
+                {(
+                  [
+                    { id: "all", vi: "Tất cả (8)", en: "All Features (8)" },
+                    { id: "free", vi: "Miễn phí · Free (4)", en: "Free Tier (4)" },
+                    { id: "pro", vi: "Trả phí · Pro (4)", en: "Pro Paid (4)" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={featureTier === t.id}
+                    className={`kr-tier-tab${
+                      featureTier === t.id ? " is-active" : ""
+                    }`}
+                    onClick={() => setFeatureTier(t.id)}
+                  >
+                    {lang === "vi" ? t.vi : t.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="kr-features-grid">
+              {visibleFeatures.map((feat) => (
+                <article
+                  key={feat.id}
+                  className={`kr-feature-card${
+                    feat.tier === "pro" ? " is-pro" : " is-free"
+                  }`}
+                >
+                  <div className="kr-feature-top">
+                    <span
+                      className={`kr-tier-badge${
+                        feat.tier === "pro" ? " is-pro" : " is-free"
+                      }`}
+                    >
+                      {feat.tier === "pro"
+                        ? lang === "vi"
+                          ? "PRO · TRẢ PHÍ"
+                          : "PRO · PAID"
+                        : lang === "vi"
+                          ? "FREE · MIỄN PHÍ"
+                          : "FREE TIER"}
+                    </span>
+                    <span className="kr-feature-cat">
+                      {lang === "vi" ? feat.categoryVi : feat.categoryEn}
+                    </span>
+                  </div>
+
+                  <h3 className="kr-feature-title">
+                    {lang === "vi" ? feat.titleVi : feat.titleEn}
+                  </h3>
+                  <p className="kr-feature-desc">
+                    {lang === "vi" ? feat.descVi : feat.descEn}
+                  </p>
+
+                  <ul className="kr-feature-bullets">
+                    {(lang === "vi" ? feat.bulletsVi : feat.bulletsEn).map(
+                      (b) => (
+                        <li key={b}>{b}</li>
+                      )
+                    )}
+                  </ul>
+
+                  <div className="kr-feature-foot">
+                    {feat.external ? (
+                      <a
+                        href={feat.ctaHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="kr-feature-link is-traveloka"
+                      >
+                        {lang === "vi" ? feat.ctaLabelVi : feat.ctaLabelEn}
+                      </a>
+                    ) : feat.ctaHref.startsWith("#") ? (
+                      <a href={feat.ctaHref} className="kr-feature-link">
+                        {lang === "vi" ? feat.ctaLabelVi : feat.ctaLabelEn} →
+                      </a>
+                    ) : (
+                      <Link href={feat.ctaHref} className="kr-feature-link">
+                        {lang === "vi" ? feat.ctaLabelVi : feat.ctaLabelEn} →
+                      </Link>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {/* Interactive Preview Studio */}
+            <div id="feature-preview" className="kr-preview-studio">
+              <div className="kr-preview-head">
+                <div>
+                  <span className="kr-section-kicker">
+                    {lang === "vi"
+                      ? "Trải nghiệm trực tiếp sự khác biệt"
+                      : "Interactive workflow preview"}
+                  </span>
+                  <h3 className="kr-preview-heading">
+                    {lang === "vi"
+                      ? "Xem trước đầu ra theo chế độ Free và Pro"
+                      : "Compare Free Itinerary vs. Pro AI Campaign Output"}
+                  </h3>
+                </div>
+
+                <div className="kr-preview-switch">
+                  <button
+                    type="button"
+                    className={`kr-preview-mode-btn${
+                      previewMode === "free" ? " is-active-free" : ""
+                    }`}
+                    onClick={() => setPreviewMode("free")}
+                  >
+                    {lang === "vi" ? "Chế độ Free (Du khách)" : "Free Mode"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`kr-preview-mode-btn${
+                      previewMode === "pro" ? " is-active-pro" : ""
+                    }`}
+                    onClick={() => setPreviewMode("pro")}
+                  >
+                    {lang === "vi"
+                      ? "Chế độ Pro (8 AI Agents)"
+                      : "Pro Paid Mode"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="kr-preview-regions">
+                {ITINERARY_PRESETS.map((preset) => (
+                  <button
+                    key={preset.region}
+                    type="button"
+                    className={`kr-chip${
+                      previewRegion === preset.region ? " is-active" : ""
+                    }`}
+                    onClick={() => setPreviewRegion(preset.region)}
+                  >
+                    {lang === "vi" ? preset.labelVi : preset.labelEn}
+                  </button>
+                ))}
+              </div>
+
+              {previewMode === "free" ? (
+                <div className="kr-preview-panel">
+                  <div className="kr-preview-panel-top">
+                    <h4>
+                      {lang === "vi"
+                        ? activePreset.freePlanVi.headline
+                        : activePreset.freePlanEn.headline}
+                    </h4>
+                    <a
+                      href={activePreset.travelokaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="kr-tvk-btn"
+                    >
+                      <span>
+                        {lang === "vi"
+                          ? "Đặt khách sạn khu vực này trên Traveloka ↗"
+                          : "Book regional hotels on Traveloka ↗"}
+                      </span>
+                    </a>
+                  </div>
+
+                  <div className="kr-preview-days">
+                    {(lang === "vi"
+                      ? activePreset.freePlanVi.days
+                      : activePreset.freePlanEn.days
+                    ).map((d) => (
+                      <div key={d.day} className="kr-preview-card">
+                        <span className="kr-preview-tag">{d.day}</span>
+                        <h5>{d.title}</h5>
+                        <p>{d.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="kr-preview-note">
+                    {lang === "vi"
+                      ? activePreset.freePlanVi.estimatedBudget
+                      : activePreset.freePlanEn.estimatedBudget}
+                  </div>
+                </div>
+              ) : (
+                <div className="kr-preview-panel is-pro">
+                  <div className="kr-preview-panel-top">
+                    <h4>
+                      {lang === "vi"
+                        ? activePreset.proPlanVi.headline
+                        : activePreset.proPlanEn.headline}
+                    </h4>
+                    <Link href="/office" className="kr-pro-action-btn">
+                      {lang === "vi"
+                        ? "Mở Văn phòng 3D (/office) →"
+                        : "Open 3D Office (/office) →"}
+                    </Link>
+                  </div>
+
+                  <div className="kr-preview-days">
+                    {(lang === "vi"
+                      ? activePreset.proPlanVi.modules
+                      : activePreset.proPlanEn.modules
+                    ).map((m) => (
+                      <div key={m.agent} className="kr-preview-card is-pro">
+                        <span className="kr-preview-tag is-pro">{m.agent}</span>
+                        <p>{m.output}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="kr-preview-note is-pro">
+                    {lang === "vi"
+                      ? activePreset.proPlanVi.projectedImpact
+                      : activePreset.proPlanEn.projectedImpact}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </section>
+
+        {/* 8. Pricing & Free vs Pro Comparison Matrix */}
+        <section
+          id="pricing"
+          ref={pricingSectionRef}
+          className="kr-section-band kr-pricing-sec"
+          aria-labelledby="pricing-heading"
+        >
+          <div className="kr-band-container">
+            <div className="kr-band-header">
+              <div>
+                <p className="kr-section-kicker">
+                  {lang === "vi"
+                    ? "Minh bạch chi phí · Bắt đầu miễn phí hoặc nâng cấp khi vận hành thực tế"
+                    : "Transparent pricing · Start free or scale with autonomous AI"}
+                </p>
+                <h2 id="pricing-heading" className="kr-serif-heading">
+                  {lang === "vi"
+                    ? "Bảng gói dịch vụ Free & Pro (Trả phí)"
+                    : "Free vs. Pro & Enterprise Plans"}
+                </h2>
+              </div>
+
+              <div className="kr-billing-toggle">
+                <button
+                  type="button"
+                  className={billingCycle === "monthly" ? "is-active" : ""}
+                  onClick={() => setBillingCycle("monthly")}
+                >
+                  {lang === "vi" ? "Theo tháng" : "Monthly"}
+                </button>
+                <button
+                  type="button"
+                  className={billingCycle === "yearly" ? "is-active" : ""}
+                  onClick={() => setBillingCycle("yearly")}
+                >
+                  {lang === "vi" ? "Theo năm (−20%)" : "Annual (−20%)"}
+                </button>
+              </div>
+            </div>
+
+            <div className="kr-pricing-grid">
+              {PRICING_PLANS.map((plan) => {
+                const priceDisplay =
+                  lang === "vi"
+                    ? billingCycle === "yearly"
+                      ? plan.yearlyPriceVi
+                      : plan.monthlyPriceVi
+                    : billingCycle === "yearly"
+                      ? plan.yearlyPriceEn
+                      : plan.monthlyPriceEn;
+
+                return (
+                  <article
+                    key={plan.id}
+                    className={`kr-price-card${
+                      plan.recommended ? " is-recommended" : ""
+                    }`}
+                  >
+                    <div className="kr-price-head">
+                      <span
+                        className={`kr-tier-badge${
+                          plan.id === "free" ? " is-free" : " is-pro"
+                        }`}
+                      >
+                        {lang === "vi" ? plan.badgeVi : plan.badgeEn}
+                      </span>
+                      <h3 className="kr-plan-name">{plan.name}</h3>
+                      <div className="kr-plan-amount">
+                        <strong>{priceDisplay}</strong>
+                        <span>
+                          {lang === "vi" ? plan.periodVi : plan.periodEn}
+                        </span>
+                      </div>
+                      <p className="kr-plan-summary">
+                        {lang === "vi" ? plan.summaryVi : plan.summaryEn}
+                      </p>
+                    </div>
+
+                    <ul className="kr-plan-features">
+                      {(lang === "vi" ? plan.featuresVi : plan.featuresEn).map(
+                        (item) => (
+                          <li key={item}>
+                            <span aria-hidden="true">✓</span>
+                            <span>{item}</span>
+                          </li>
+                        )
+                      )}
+                    </ul>
+
+                    <div className="kr-plan-cta">
+                      {plan.ctaHref.startsWith("#") ? (
+                        <a
+                          href={plan.ctaHref}
+                          className={`kr-plan-btn${
+                            plan.recommended ? " is-primary" : ""
+                          }`}
+                          onClick={() => {
+                            if (plan.id === "enterprise") {
+                              setContactPlan("enterprise");
+                            }
+                          }}
+                        >
+                          {lang === "vi" ? plan.ctaLabelVi : plan.ctaLabelEn}
+                        </a>
+                      ) : (
+                        <Link
+                          href={plan.ctaHref}
+                          className={`kr-plan-btn${
+                            plan.recommended ? " is-primary" : ""
+                          }`}
+                        >
+                          {lang === "vi" ? plan.ctaLabelVi : plan.ctaLabelEn}
+                        </Link>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Comparison Matrix Table */}
+            <div className="kr-compare-wrap">
+              <h3 className="kr-compare-title">
+                {lang === "vi"
+                  ? "So sánh chi tiết tính năng Free và Pro"
+                  : "Detailed Free vs. Pro Feature Matrix"}
+              </h3>
+              <div className="kr-table-scroll">
+                <table className="kr-compare-table">
+                  <thead>
+                    <tr>
+                      <th>
+                        {lang === "vi"
+                          ? "Nhóm tính năng"
+                          : "Capability"}
+                      </th>
+                      <th>Free</th>
+                      <th className="is-pro-col">Pro (Trả phí)</th>
+                      <th>Enterprise</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {COMPARISON_ROWS.map((row) => (
+                      <tr key={row.capabilityVi}>
+                        <td>
+                          {lang === "vi"
+                            ? row.capabilityVi
+                            : row.capabilityEn}
+                        </td>
+                        <td>
+                          {lang === "vi" ? row.freeValueVi : row.freeValueEn}
+                        </td>
+                        <td className="is-pro-col">
+                          {lang === "vi" ? row.proValueVi : row.proValueEn}
+                        </td>
+                        <td>
+                          {lang === "vi"
+                            ? row.enterpriseValueVi
+                            : row.enterpriseValueEn}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 9. Consultation / Contact Band & Footer */}
+        <section
+          id="contact"
+          ref={contactSectionRef}
+          className="kr-section-band kr-contact-sec"
+          aria-labelledby="contact-heading"
+        >
+          <div className="kr-band-container">
+            <div className="kr-contact-grid">
+              <div className="kr-contact-copy">
+                <p className="kr-section-kicker">
+                  {lang === "vi"
+                    ? "Hỗ trợ triển khai cho Khách sạn, Resort & Travel Agency"
+                    : "Deployment support for Hotels, Resorts & Travel Agencies"}
+                </p>
+                <h2 id="contact-heading" className="kr-serif-heading">
+                  {lang === "vi"
+                    ? "Cần tư vấn gói Pro hoặc kết nối đặt phòng?"
+                    : "Need a Pro Demo or Custom Hospitality Setup?"}
+                </h2>
+                <p className="kr-contact-lead">
+                  {lang === "vi"
+                    ? "Đội ngũ kỹ thuật giúp bạn nạp hồ sơ phòng/dịch vụ, kết nối TikTok Studio, Facebook Group và đo lường chuyển đổi đặt phòng thực tế qua Traveloka."
+                    : "We configure your property knowledge base, TikTok Studio publishing, Facebook communities and booking lead tracking."}
+                </p>
+
+                <div className="kr-contact-links">
+                  <a
+                    href={TRAVELOKA_VIETNAM_HOTELS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="kr-tvk-btn"
+                  >
+                    <span>
+                      {lang === "vi"
+                        ? "Xem đối tác đặt phòng Traveloka ↗"
+                        : "Visit Traveloka Hotels Partner ↗"}
+                    </span>
+                  </a>
+                  <Link href="/office" className="kr-see-all">
+                    {lang === "vi"
+                      ? "Tham quan Văn phòng 3D"
+                      : "Tour 3D Office"}
+                  </Link>
+                </div>
+              </div>
+
+              <form
+                className="kr-contact-form"
+                onSubmit={handleConsultationSubmit}
+                noValidate
+              >
+                {contactSubmitted ? (
+                  <div className="kr-form-success" role="status">
+                    <h4>
+                      {lang === "vi"
+                        ? "Đã ghi nhận yêu cầu tư vấn"
+                        : "Consultation request received"}
+                    </h4>
+                    <p>
+                      {lang === "vi"
+                        ? `Cảm ơn ${contactName}. Yêu cầu cho gói ${contactPlan.toUpperCase()} đã được lưu lại; bạn cũng có thể đăng nhập ngay để trải nghiệm hệ thống.`
+                        : `Thank you ${contactName}. Your ${contactPlan.toUpperCase()} request has been recorded.`}
+                    </p>
+                    <div className="kr-form-success-actions">
+                      <Link href={osEntryHref} className="kr-pro-action-btn">
+                        {lang === "vi"
+                          ? "Mở hệ thống ngay →"
+                          : "Enter Workspace →"}
+                      </Link>
+                      <button
+                        type="button"
+                        className="kr-card-detail-btn"
+                        onClick={() => {
+                          setContactSubmitted(false);
+                          setContactName("");
+                          setContactEmail("");
+                          setContactNote("");
+                        }}
+                      >
+                        {lang === "vi" ? "Gửi yêu cầu khác" : "Send another"}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="kr-form-row">
+                      <label>
+                        <span>{lang === "vi" ? "Họ tên *" : "Full name *"}</span>
+                        <input
+                          type="text"
+                          value={contactName}
+                          onChange={(e) => setContactName(e.target.value)}
+                          placeholder={
+                            lang === "vi" ? "Nguyễn Minh Anh" : "Minh Anh Nguyen"
+                          }
+                        />
+                      </label>
+                      <label>
+                        <span>
+                          {lang === "vi"
+                            ? "Email hoặc SĐT *"
+                            : "Work email or phone *"}
+                        </span>
+                        <input
+                          type="text"
+                          value={contactEmail}
+                          onChange={(e) => setContactEmail(e.target.value)}
+                          placeholder="owner@hotel-tripc.vn"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="kr-form-row">
+                      <label>
+                        <span>
+                          {lang === "vi"
+                            ? "Khách sạn / Thương hiệu"
+                            : "Property / Brand"}
+                        </span>
+                        <input
+                          type="text"
+                          value={contactBusiness}
+                          onChange={(e) => setContactBusiness(e.target.value)}
+                          placeholder="Thu Bon Heritage Villa"
+                        />
+                      </label>
+                      <label>
+                        <span>
+                          {lang === "vi" ? "Gói quan tâm" : "Plan interest"}
+                        </span>
+                        <select
+                          value={contactPlan}
+                          onChange={(e) =>
+                            setContactPlan(
+                              e.target.value as "free" | "pro" | "enterprise"
+                            )
+                          }
+                        >
+                          <option value="free">Free (0₫)</option>
+                          <option value="pro">
+                            Pro — Trả phí (790.000₫/tháng)
+                          </option>
+                          <option value="enterprise">
+                            Enterprise (2.490.000₫/tháng)
+                          </option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="kr-form-full">
+                      <span>
+                        {lang === "vi"
+                          ? "Nhu cầu triển khai"
+                          : "Deployment goals"}
+                      </span>
+                      <textarea
+                        rows={3}
+                        value={contactNote}
+                        onChange={(e) => setContactNote(e.target.value)}
+                        placeholder={
+                          lang === "vi"
+                            ? "Ví dụ: Quản lý 3 villa ở Hội An, đăng video TikTok tự động và gắn link đặt phòng Traveloka..."
+                            : "Describe your rooms, TikTok goals, or booking channels..."
+                        }
+                      />
+                    </label>
+
+                    {contactError && (
+                      <p className="kr-form-error" role="alert">
+                        {contactError}
+                      </p>
+                    )}
+
+                    <button type="submit" className="kr-plan-btn is-primary">
+                      {lang === "vi"
+                        ? "Gửi yêu cầu tư vấn"
+                        : "Request Consultation"}
+                    </button>
+                  </>
+                )}
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <footer className="kr-footer">
+          <div className="kr-footer-inner">
+            <div className="kr-footer-brand">
+              <div className="kr-footer-logo">AI Growth OS</div>
+              <p>
+                {lang === "vi"
+                  ? "Nền tảng khám phá lưu trú Việt Nam liên kết Traveloka & Văn phòng 3D 8 AI Agents vận hành tăng trưởng du lịch."
+                  : "Curated Vietnam stays linked with Traveloka & 8-Agent AI Growth Operations."}
+              </p>
+            </div>
+
+            <div className="kr-footer-col">
+              <h4>{lang === "vi" ? "Đặt phòng Traveloka" : "Traveloka Stays"}</h4>
+              <a
+                href="https://www.traveloka.com/vi-vn/hotel/vietnam/city/da-nang-30000614"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Khách sạn Đà Nẵng ↗
+              </a>
+              <a
+                href="https://www.traveloka.com/vi-vn/hotel/vietnam/region/hoi-an-20000325"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Khách sạn Hội An ↗
+              </a>
+              <a
+                href="https://www.traveloka.com/vi-vn/hotel/vietnam/region/phu-quoc-20000456"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Khách sạn Phú Quốc ↗
+              </a>
+              <a
+                href="https://www.traveloka.com/vi-vn/hotel/vietnam/city/ha-long-30000438"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Khách sạn Hạ Long ↗
+              </a>
+            </div>
+
+            <div className="kr-footer-col">
+              <h4>{lang === "vi" ? "Hệ thống AI Growth OS" : "AI Growth OS"}</h4>
+              <Link href="/office">3D Autonomous Office</Link>
+              <Link href="/dashboard">Growth Dashboard</Link>
+              <Link href="/distribution">TikTok Video Studio</Link>
+              <Link href="/login">
+                {lang === "vi" ? "Đăng nhập" : "Sign In"}
+              </Link>
+            </div>
+          </div>
+
+          <div className="kr-footer-bottom">
+            <span>© 2026 AI Growth OS · TripC Hospitality Suite</span>
+            <span>Free Discovery · Pro Automation · Traveloka Linked</span>
+          </div>
+        </footer>
       </main>
 
-      {/* 7. Property Detail Page Overlay */}
+      {/* 10. Property Detail Page Overlay (Traveloka Direct Booking) */}
       <div
         ref={detailOverlayRef}
         className={`kr-detail-overlay${detailOpen ? " is-open" : ""}${
@@ -1472,12 +2552,12 @@ export default function KrungTravelLanding({
             aria-label="Breadcrumb"
           >
             <button type="button" onClick={handleCloseDetail}>
-              Home
+              {lang === "vi" ? "Trang chủ" : "Home"}
             </button>
             <span aria-hidden="true">›</span>
-            <span>Type of places to stay</span>
+            <span>{selectedStay.region}</span>
             <span aria-hidden="true">›</span>
-            <span>Villas</span>
+            <span>{CATEGORY_LABELS[selectedStay.category][lang]}</span>
             <span aria-hidden="true">›</span>
             <span className="is-last">
               {selectedStay.name}, {selectedStay.area}
@@ -1485,7 +2565,6 @@ export default function KrungTravelLanding({
           </nav>
 
           <div className="kr-detail-cols">
-            {/* Left Column: Main Photo + 3 Square Interior Thumbnails */}
             <div>
               <div
                 ref={detailMainMediaRef}
@@ -1534,12 +2613,22 @@ export default function KrungTravelLanding({
               </div>
             </div>
 
-            {/* Right Column: Info, Booking Card, Ratings & Amenities */}
             <div>
               <div
                 className="kr-detail-stagger"
                 style={{ transitionDelay: "70ms" }}
               >
+                <div className="kr-detail-badges">
+                  <span className="kr-tier-badge is-free">
+                    {lang === "vi" ? "Đặt miễn phí qua Traveloka" : "Traveloka Direct"}
+                  </span>
+                  {selectedStay.freeCancellation && (
+                    <span className="kr-detail-pill">
+                      {lang === "vi" ? "✓ Hủy phòng miễn phí" : "✓ Free cancellation"}
+                    </span>
+                  )}
+                </div>
+
                 <h2
                   id="detail-heading"
                   ref={detailHeadingRef}
@@ -1549,9 +2638,10 @@ export default function KrungTravelLanding({
                   {selectedStay.name}
                 </h2>
                 <div className="kr-host-row">
-                  <span>Hosted by</span>
+                  <span>{lang === "vi" ? "Quản lý bởi" : "Hosted by"}</span>
                   <img src={AVATARS[0]} alt="Linh Nguyen" />
                   <strong>Linh Nguyen</strong>
+                  <span>· {selectedStay.area}</span>
                 </div>
               </div>
 
@@ -1559,31 +2649,51 @@ export default function KrungTravelLanding({
                 className="kr-detail-stagger"
                 style={{ transitionDelay: "140ms" }}
               >
-                <h3 className="kr-about-heading">About {selectedStay.name}</h3>
-                <p className="kr-about-copy">{selectedStay.about}</p>
+                <h3 className="kr-about-heading">
+                  {lang === "vi"
+                    ? `Giới thiệu ${selectedStay.name}`
+                    : `About ${selectedStay.name}`}
+                </h3>
+                <p className="kr-about-copy">
+                  {lang === "vi" ? selectedStay.aboutVi : selectedStay.about}
+                </p>
               </div>
 
               <div
                 className="kr-booking-card kr-detail-stagger"
                 style={{ transitionDelay: "210ms" }}
               >
-                <div className="kr-booking-price">
-                  {selectedStay.priceFormatted} <span>/night</span>
+                <div className="kr-booking-price-row">
+                  <div className="kr-booking-price">
+                    {lang === "vi"
+                      ? selectedStay.priceVndFormatted
+                      : selectedStay.priceFormatted}{" "}
+                    <span>{lang === "vi" ? "/đêm" : "/night"}</span>
+                  </div>
+                  <div className="kr-booking-subprice">
+                    {lang === "vi"
+                      ? `≈ ${selectedStay.priceFormatted}/night`
+                      : `≈ ${selectedStay.priceVndFormatted}/đêm`}
+                  </div>
                 </div>
 
                 <div className="kr-booking-dates">
                   <div className="kr-booking-date-col">
-                    <small>Check In</small>
+                    <small>{lang === "vi" ? "Nhận phòng" : "Check In"}</small>
                     <strong>{detailCheckInText}</strong>
                   </div>
                   <div className="kr-booking-date-col">
-                    <small>Check Out</small>
+                    <small>{lang === "vi" ? "Trả phòng" : "Check Out"}</small>
                     <strong>{detailCheckOutText}</strong>
                   </div>
                 </div>
 
                 <div className="kr-booking-guests">
-                  <span>Guests</span>
+                  <span>
+                    {lang === "vi"
+                      ? `Số khách (${nightsCount} đêm)`
+                      : `Guests (${nightsCount} nights)`}
+                  </span>
                   <div className="kr-stepper">
                     <button
                       type="button"
@@ -1617,13 +2727,50 @@ export default function KrungTravelLanding({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className={`kr-book-btn${isBooked ? " is-booked" : ""}`}
-                  onClick={() => setIsBooked(true)}
+                <div className="kr-booking-estimate">
+                  <span>
+                    {lang === "vi"
+                      ? `Ước tính ${nightsCount} đêm`
+                      : `Estimated total (${nightsCount} nights)`}
+                  </span>
+                  <strong>
+                    {lang === "vi"
+                      ? formatVnd(selectedStay.priceVndNum * nightsCount)
+                      : `$${selectedStay.priceNum * nightsCount}`}
+                  </strong>
+                </div>
+
+                <a
+                  href={selectedStay.travelokaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="kr-book-btn kr-book-traveloka"
                 >
-                  {isBooked ? "Booked ✓" : "Book Now"}
-                </button>
+                  {lang === "vi"
+                    ? "Đặt phòng ngay trên Traveloka ↗"
+                    : "Book on Traveloka ↗"}
+                </a>
+
+                <div className="kr-booking-secondary-row">
+                  <button
+                    type="button"
+                    className="kr-secondary-link-btn"
+                    onClick={(e) => handleToggleHeart(e, selectedStay.id)}
+                  >
+                    {likedIds[selectedStay.id]
+                      ? lang === "vi"
+                        ? "♥ Đã lưu vào yêu thích"
+                        : "♥ Saved to wishlist"
+                      : lang === "vi"
+                        ? "♡ Lưu vào danh sách yêu thích"
+                        : "♡ Save to wishlist"}
+                  </button>
+                  <Link href="/office" className="kr-secondary-link-btn is-pro">
+                    {lang === "vi"
+                      ? "Quản lý chiến dịch Pro →"
+                      : "Open in Pro OS →"}
+                  </Link>
+                </div>
               </div>
 
               <div
@@ -1632,7 +2779,11 @@ export default function KrungTravelLanding({
               >
                 <div className="kr-rating-left">
                   <div className="kr-rating-score">
-                    4.8 <span>(128 reviews)</span>
+                    {selectedStay.rating}{" "}
+                    <span>
+                      ({selectedStay.reviewsCount}{" "}
+                      {lang === "vi" ? "đánh giá" : "reviews"})
+                    </span>
                   </div>
                   <div className="kr-red-stars">{renderStarIcons(5)}</div>
                 </div>
@@ -1648,7 +2799,13 @@ export default function KrungTravelLanding({
                   className={`kr-rate-pill${isRated ? " is-rated" : ""}`}
                   onClick={() => setIsRated((r) => !r)}
                 >
-                  {isRated ? "Rated ★" : "Rate Now"}
+                  {isRated
+                    ? lang === "vi"
+                      ? "Đã đánh giá ★"
+                      : "Rated ★"
+                    : lang === "vi"
+                      ? "Đánh giá"
+                      : "Rate Now"}
                 </button>
               </div>
 
@@ -1656,7 +2813,9 @@ export default function KrungTravelLanding({
                 className="kr-detail-stagger"
                 style={{ transitionDelay: "350ms" }}
               >
-                <h3 className="kr-amenities-title">Amenities</h3>
+                <h3 className="kr-amenities-title">
+                  {lang === "vi" ? "Tiện ích nổi bật" : "Amenities"}
+                </h3>
                 <div className="kr-amenities-grid">
                   <div className="kr-amenity">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1712,12 +2871,15 @@ export default function KrungTravelLanding({
             </div>
           </div>
 
-          {/* Similar Places to Stay */}
           <section
             className="kr-similar-sec kr-detail-stagger"
             style={{ transitionDelay: "420ms" }}
           >
-            <h3 className="kr-serif-heading">Similar Places to Stay</h3>
+            <h3 className="kr-serif-heading">
+              {lang === "vi"
+                ? "Điểm lưu trú tương tự"
+                : "Similar Places to Stay"}
+            </h3>
             <div className="kr-cards-grid">
               {similarStays.map((stay, idx) => renderStayCard(stay, idx, true))}
             </div>
@@ -1727,4 +2889,3 @@ export default function KrungTravelLanding({
     </div>
   );
 }
-
