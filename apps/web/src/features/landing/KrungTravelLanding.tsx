@@ -1832,10 +1832,10 @@ export default function KrungTravelLanding({
                     {lang === "vi" ? "Sắp xếp: Đề xuất" : "Sort: Recommended"}
                   </option>
                   <option value="price_asc">
-                    {lang === "vi" ? "Giá: Thấp → Cao" : "Price: Low → High"}
+                    {lang === "vi" ? "Giá tăng dần" : "Price: Low to high"}
                   </option>
                   <option value="price_desc">
-                    {lang === "vi" ? "Giá: Cao → Thấp" : "Price: High → Low"}
+                    {lang === "vi" ? "Giá giảm dần" : "Price: High to low"}
                   </option>
                   <option value="rating_desc">
                     {lang === "vi" ? "Đánh giá cao nhất" : "Top Rated"}

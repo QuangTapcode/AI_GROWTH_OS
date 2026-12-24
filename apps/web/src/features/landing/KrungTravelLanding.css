@@ -41,7 +41,7 @@ body:has(.kr-root) {
     #fdf9f5 100%
   );
   color: var(--ink);
-  font-family: "IBM Plex Sans", "Be Vietnam Pro", var(--font-urbanist), system-ui, sans-serif;
+  font-family: var(--font-landing, "Plus Jakarta Sans"), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
 }
@@ -52,8 +52,11 @@ body:has(.kr-root) {
   box-sizing: border-box;
 }
 
-.kr-root button {
+.kr-root :is(button, input, select, textarea, option) {
   font-family: inherit;
+}
+
+.kr-root button {
   color: inherit;
   background: none;
   border: 0;
@@ -413,7 +416,6 @@ body:has(.kr-root) {
   left: 2.6vw;
   top: calc(74px + 3.2vh);
   margin: 0;
-  font-family: var(--font-urbanist), "Urbanist", sans-serif;
   font-weight: 700;
   font-size: 8.25vw;
   line-height: 0.9;
@@ -794,10 +796,10 @@ body:has(.kr-root) {
 }
 
 .kr-field-label {
-  font-size: 21px;
-  font-weight: 500;
+  font-size: 18px;
+  font-weight: 400;
   color: var(--ink);
-  line-height: 1.15;
+  line-height: 1.4;
   white-space: nowrap;
 }
 
@@ -899,22 +901,28 @@ body:has(.kr-root) {
 
 .kr-dest-popover {
   left: 0;
-  width: 248px;
+  width: min(272px, 100%);
+  max-height: min(320px, 45dvh);
+  overflow-y: auto;
   padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
-.kr-dest-opt {
+.kr-root .kr-dest-opt {
   display: flex;
+  flex-shrink: 0;
+  min-height: 44px;
+  line-height: 1.5;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
   width: 100%;
   padding: 10px 14px;
   border-radius: 11px;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink);
   text-align: left;
   transition: background-color 0.18s;
@@ -927,6 +935,7 @@ body:has(.kr-root) {
 .kr-dest-opt.is-selected {
   background: var(--ink);
   color: #ffffff;
+  font-weight: 500;
 }
 
 .kr-cal-head {
@@ -1178,7 +1187,6 @@ body:has(.kr-root) {
 
 .kr-serif-heading {
   margin: 0;
-  font-family: var(--font-gilda), "Gilda Display", Georgia, serif;
   font-weight: 400;
   font-size: clamp(26px, 2.5vw, 38px);
   line-height: 1.18;
@@ -1219,6 +1227,9 @@ body:has(.kr-root) {
 }
 
 .kr-filter-toolbar {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1243,13 +1254,15 @@ body:has(.kr-root) {
   gap: 8px;
 }
 
+.kr-filter-toolbar :is(.kr-chip, input, select, option) {
+  font: inherit;
+}
+
 .kr-chip {
   padding: 7px 14px !important;
   border-radius: 99px;
   border: 1px solid rgba(29, 26, 28, 0.14) !important;
   background: #ffffff !important;
-  font-size: 12.5px;
-  font-weight: 500;
   color: var(--muted);
   transition: background-color 0.2s, color 0.2s, border-color 0.2s;
 }
@@ -1286,12 +1299,56 @@ body:has(.kr-root) {
   border: 1px solid rgba(29, 26, 28, 0.16);
   background: #ffffff;
   color: var(--ink);
-  font-family: inherit;
-  font-size: 13px;
 }
 
 .kr-filter-input {
-  min-width: 210px;
+  width: min(246px, 100%);
+}
+
+.kr-filter-select {
+  min-width: 180px;
+  cursor: pointer;
+}
+
+@supports (appearance: base-select) {
+  .kr-filter-select,
+  .kr-filter-select::picker(select) {
+    appearance: base-select;
+    font: inherit;
+  }
+
+  .kr-filter-select {
+    align-items: center;
+  }
+
+  .kr-filter-select::picker(select) {
+    margin-block: 6px;
+    padding: 5px;
+    background: white;
+    color: var(--ink);
+    border: 1px solid var(--border-warm);
+    border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(95, 52, 44, 0.14);
+  }
+
+  .kr-filter-select option {
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .kr-filter-select option::checkmark {
+    display: none;
+  }
+
+  .kr-filter-select option:is(:hover, :focus-visible) {
+    background: var(--peach-2);
+  }
+
+  .kr-filter-select option:checked {
+    background: var(--ink);
+    color: white;
+  }
 }
 
 .kr-empty-state {
@@ -1712,7 +1769,6 @@ body:has(.kr-root) {
 
 .kr-detail-title {
   margin: 0 0 10px;
-  font-family: var(--font-gilda), "Gilda Display", Georgia, serif;
   font-weight: 400;
   font-size: clamp(30px, 2.8vw, 38px);
   line-height: 1.15;
@@ -1746,7 +1802,6 @@ body:has(.kr-root) {
 
 .kr-about-heading {
   margin: 0 0 10px;
-  font-family: var(--font-gilda), "Gilda Display", Georgia, serif;
   font-weight: 400;
   font-size: 22px;
   color: var(--ink);
@@ -1997,7 +2052,6 @@ body:has(.kr-root) {
 
 .kr-amenities-title {
   margin: 0 0 14px;
-  font-family: var(--font-gilda), "Gilda Display", Georgia, serif;
   font-weight: 400;
   font-size: 20px;
 }
@@ -2097,7 +2151,8 @@ body:has(.kr-root) {
   }
 
   .kr-field-label {
-    font-size: 16.5px;
+    font-size: 15px;
+    white-space: normal;
   }
 
   .kr-field-sub {
@@ -2357,7 +2412,6 @@ body:has(.kr-root) {
 
 .kr-preview-heading {
   margin: 0;
-  font-family: var(--font-gilda), "Gilda Display", Georgia, serif;
   font-weight: 400;
   font-size: clamp(22px, 2vw, 28px);
   color: var(--ink);
@@ -2606,7 +2660,6 @@ body:has(.kr-root) {
 
 .kr-compare-title {
   margin: 0 0 18px;
-  font-family: var(--font-gilda), "Gilda Display", Georgia, serif;
   font-size: 24px;
   font-weight: 400;
   color: var(--ink);
