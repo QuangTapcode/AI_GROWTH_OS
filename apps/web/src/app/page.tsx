@@ -1,18 +1,10 @@
 import type { Metadata } from "next";
-import { Gilda_Display, Urbanist } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import KrungTravelLanding from "@/features/landing/KrungTravelLanding";
 
-const urbanist = Urbanist({
-  subsets: ["latin", "latin-ext"],
-  weight: ["300", "400", "500", "600", "700", "800"],
-  variable: "--font-urbanist",
-  display: "swap",
-});
-
-const gildaDisplay = Gilda_Display({
-  subsets: ["latin", "latin-ext"],
-  weight: ["400"],
-  variable: "--font-gilda",
+const landingFont = Plus_Jakarta_Sans({
+  subsets: ["latin", "latin-ext", "vietnamese"],
+  variable: "--font-landing",
   display: "swap",
 });
 
@@ -23,9 +15,5 @@ export const metadata: Metadata = {
 };
 
 export default function HomePage() {
-  return (
-    <KrungTravelLanding
-      fontVariablesClassName={`${urbanist.variable} ${gildaDisplay.variable}`}
-    />
-  );
+  return <KrungTravelLanding fontVariablesClassName={landingFont.variable} />;
 }
